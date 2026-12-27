@@ -27,6 +27,17 @@ Milestone 8 addition
    The circuit breaker is a module-level singleton that persists across
    requests within the same process.
 
+Milestone 10 addition
+--------------------
+7. Predict and reserve token budgets before provider execution via the
+   TokenBudgetGuardian.  Requests predicted to exceed a hard limit are
+   rejected as BudgetError (fail-closed) and counted as blocked.
+   Reservations are committed against actual usage on success and
+   released without consumption when the provider fails or the request
+   is blocked by the intervention layer.  The guardian's remaining
+   budget fraction feeds the decision engine's existing budget signal
+   so the 75 % / 90 % / 100 % thresholds produce NUDGE / THROTTLE / TRIP.
+
 What is deliberately out of scope (future milestones)
 ------------------------------------------------------
 * Provider fallback / retry
@@ -41,10 +52,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.engines.circuit_breaker import CircuitBreaker
+from app.engines.budget_guardian import (
+    BudgetConfig,
+    BudgetExceededError,
+    TokenBudgetGuardian,
+)
 from app.engines.context_optimizer import (
     OptimizationConfig,
     OptimizationResult,
     OptimizationStatus,
+    estimate_messages_tokens,
     optimize,
 )
 from app.engines.decision import Decision, DecisionInput, decide
@@ -101,6 +118,7 @@ _default_circuit_breaker = CircuitBreaker(
 
 _default_intervention_config = InterventionConfig()
 _default_optimization_config = OptimizationConfig()
+_default_budget_guardian = TokenBudgetGuardian(BudgetConfig())
 
 
 def reset_circuit_breaker() -> None:
@@ -120,6 +138,7 @@ def dispatch(
     circuit_breaker: CircuitBreaker | None = None,
     intervention_config: InterventionConfig | None = None,
     optimization_config: OptimizationConfig | None = None,
+    budget_guardian: TokenBudgetGuardian | None = None,
 ) -> GatewayResponse:
     """
     Route a validated chat request through the gateway and return the
@@ -147,6 +166,10 @@ def dispatch(
         fires, the message list is passed through the context optimizer
         with this config before being forwarded to the provider.
         Defaults to the module-level singleton.
+    budget_guardian:
+        Optional TokenBudgetGuardian override.  Defaults to the
+        module-level singleton.  Pass a fresh instance in tests for
+        isolation; the singleton is shared process-wide otherwise.
 
     Returns
     -------
@@ -158,7 +181,8 @@ def dispatch(
     UnsupportedModelError
         If the model is not in the provider registry.
     BudgetError
-        If max_tokens exceeds the gateway ceiling.
+        If max_tokens exceeds the gateway ceiling OR the predicted token
+        footprint exceeds a hard budget limit (fail-closed).
     ProviderError
         If the provider module raises an unexpected exception.
     InterventionBlockedError
@@ -170,6 +194,7 @@ def dispatch(
     cb      = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
     cfg     = intervention_config if intervention_config is not None else _default_intervention_config
     opt_cfg = optimization_config if optimization_config is not None else _default_optimization_config
+    bg      = budget_guardian     if budget_guardian     is not None else _default_budget_guardian
     sigs    = signals             if signals             is not None else DecisionInput()
 
     # 1. Budget check — record failure and re-raise if violated.
@@ -206,7 +231,65 @@ def dispatch(
 
     provider_name = getattr(provider, "PROVIDER_NAME", "unknown")
 
-    # 2b. Context optimization — applied when the decision engine signals
+    # 2b. Predictive token budget guardian — estimate the request's token
+    #     footprint (measured prompt tokens + requested completion tokens)
+    #     and reserve it atomically against the request/task/agent/global
+    #     hard limits BEFORE provider execution.  Fail-closed: a request
+    #     predicted to exceed any limit is rejected as BudgetError.
+    prompt_estimate = estimate_messages_tokens(request.messages)
+    prediction = bg.predict(
+        prompt_tokens=prompt_estimate,
+        completion_tokens=request.max_tokens,
+        task_id="default",
+        agent_id="default",
+    )
+    try:
+        bg.reserve(
+            request_id=request.request_id,
+            tokens=prediction.predicted_tokens,
+            task_id="default",
+            agent_id="default",
+        )
+    except BudgetExceededError as exc:
+        _t = _elapsed_ms(started_at)
+        logger.warning(
+            "request_id=%s budget_blocked predicted_tokens=%d scope=%s",
+            request.request_id,
+            prediction.predicted_tokens,
+            exc.scope,
+        )
+        tracker.record_failure(
+            request_id=request.request_id,
+            model=request.model,
+            provider=provider_name,
+            started_at=started_at,
+            duration_ms=_t,
+            status=RequestStatus.BUDGET_EXCEEDED,
+            error_detail=f"Token budget exceeded in scope '{exc.scope}'.",
+        )
+        raise BudgetError(
+            f"Predicted token consumption {prediction.predicted_tokens} "
+            f"exceeds the {exc.scope} token budget limit of {exc.limit}."
+        ) from exc
+
+    # 2c. Merge the guardian's remaining-budget fraction into the decision
+    #     signals so the existing decision-engine thresholds produce the
+    #     graduated response at 75 % / 90 % / 100 % utilisation
+    #     (NUDGE / THROTTLE / TRIP).  Caller-supplied signal values are
+    #     never widened — only tightened (min).
+    guardian_remaining = bg.global_remaining_fraction()
+    if sigs.budget_remaining_pct is None:
+        effective_budget = guardian_remaining
+    else:
+        effective_budget = min(sigs.budget_remaining_pct, guardian_remaining)
+    effective_sigs = DecisionInput(
+        loop_result=sigs.loop_result,
+        budget_remaining_pct=effective_budget,
+        cost_spike_factor=sigs.cost_spike_factor,
+        request_rate_pct=sigs.request_rate_pct,
+    )
+
+    # 2d. Context optimization — applied when the decision engine signals
     #     OPTIMIZE.  We evaluate decisions early here so the optimizer can
     #     run before the actual provider call.  The intervention layer
     #     (step 3) still runs and may decide to block; that is correct.
@@ -216,7 +299,7 @@ def dispatch(
     # Pre-evaluate the decision so we know whether to optimize now.
     # (intervene() will re-evaluate internally — that is intentional and
     #  harmless since decide() is pure and cheap.)
-    _pre_decision = decide(sigs)
+    _pre_decision = decide(effective_sigs)
     if _pre_decision.decision == Decision.OPTIMIZE:
         optimization_result = optimize(messages_to_send, config=opt_cfg)
         if optimization_result.status == OptimizationStatus.OPTIMIZED:
@@ -240,13 +323,16 @@ def dispatch(
 
     try:
         intervention_result, call_return = intervene(
-            signals=sigs,
+            signals=effective_sigs,
             circuit_breaker=cb,
             config=cfg,
             call=_provider_call,
         )
     except Exception as exc:
-        # The provider callable raised — wrap and record as before.
+        # The provider callable raised — release the budget reservation
+        # without consuming tokens (failed requests are not double counted)
+        # and wrap + record the failure as before.
+        bg.abort(request_id=request.request_id)
         _t = _elapsed_ms(started_at)
         logger.exception(
             "request_id=%s provider_error provider=%s model=%s",
@@ -267,8 +353,10 @@ def dispatch(
             f"Provider '{provider_name}' raised an unexpected error."
         ) from exc
 
-    # 3a. Intervention blocked the request — record failure and raise.
+    # 3a. Intervention blocked the request — release the reservation
+    #     without consuming tokens, record failure and raise.
     if not intervention_result.allowed:
+        bg.abort(request_id=request.request_id)
         _t = _elapsed_ms(started_at)
         logger.warning(
             "request_id=%s intervention=%s decision=%s signals=%s",
@@ -303,6 +391,14 @@ def dispatch(
         usage=usage,
         provider_name=provider_name,
         model_name=provider.MODEL_NAME,
+    )
+
+    # 4b. Budget reconciliation — replace the predicted hold with the ACTUAL
+    #     measured usage exactly once per request_id.
+    bg.commit_usage(
+        request_id=request.request_id,
+        prompt_tokens=usage.prompt_tokens,
+        completion_tokens=usage.completion_tokens,
     )
 
     # 5. Record successful usage (replaces budget.record_usage stub).

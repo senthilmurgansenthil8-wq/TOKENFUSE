@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import chat, health, analytics
+from app.routers import budget, chat, health, analytics
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -105,3 +105,4 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 app.include_router(health.router, tags=["Health"])
 app.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
 app.include_router(analytics.router, prefix="/api/v1", tags=["Analytics"])
+app.include_router(budget.router, prefix="/api/v1", tags=["Budget"])

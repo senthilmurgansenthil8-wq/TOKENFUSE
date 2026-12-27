@@ -225,3 +225,49 @@ class UsageByProviderResponse(BaseModel):
 
     total_providers: int
     providers: List[ProviderModelStats]
+
+
+# ---------------------------------------------------------------------------
+# Budget guardian models  (Milestone 10 — read-only analytics)
+# ---------------------------------------------------------------------------
+
+class BudgetScopeStatus(BaseModel):
+    """
+    Measurable token-budget state for a single scope.
+
+    Returned by GET /api/v1/budget.  Contains only accounting figures —
+    no prompt content, no credentials.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    scope: str = Field(..., description="'global', a task id, or an agent id.")
+    scope_kind: str = Field(..., description="'global' | 'task' | 'agent'.")
+    configured_budget_tokens: int = Field(..., ge=1)
+    consumed_tokens: int = Field(..., ge=0)
+    reserved_tokens: int = Field(..., ge=0)
+    remaining_tokens: int = Field(..., ge=0)
+    utilization_pct: float = Field(..., ge=0.0)
+    warning_level: str = Field(
+        ...,
+        description=(
+            "normal | warning | strong_warning | exhausted "
+            "(monitoring begins at 50% utilisation)."
+        ),
+    )
+    blocked_request_count: int = Field(..., ge=0)
+    recommendation: Optional[str] = Field(
+        default=None,
+        description="Optimization guidance present at strong_warning and above.",
+    )
+
+
+class BudgetOverviewResponse(BaseModel):
+    """Response for GET /api/v1/budget — guardian state across all scopes."""
+
+    model_config = {"extra": "forbid"}
+
+    global_budget: BudgetScopeStatus
+    tasks: List[BudgetScopeStatus]
+    agents: List[BudgetScopeStatus]
+    request_token_limit: int = Field(..., ge=1)
