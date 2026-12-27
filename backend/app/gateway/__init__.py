@@ -41,13 +41,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.engines.circuit_breaker import CircuitBreaker
+from app.engines.context_optimizer import (
+    OptimizationConfig,
+    OptimizationResult,
+    OptimizationStatus,
+    optimize,
+)
+from app.engines.decision import Decision, DecisionInput, decide
 from app.engines.intervention import (
     InterventionConfig,
     InterventionResult,
     InterventionType,
     intervene,
 )
-from app.engines.decision import DecisionInput
 from app.gateway import budget, router, tracker
 from app.gateway.tracker import RequestStatus
 from app.gateway.types import GatewayRequest, GatewayResponse
@@ -94,6 +100,7 @@ _default_circuit_breaker = CircuitBreaker(
 )
 
 _default_intervention_config = InterventionConfig()
+_default_optimization_config = OptimizationConfig()
 
 
 def reset_circuit_breaker() -> None:
@@ -112,6 +119,7 @@ def dispatch(
     signals: DecisionInput | None = None,
     circuit_breaker: CircuitBreaker | None = None,
     intervention_config: InterventionConfig | None = None,
+    optimization_config: OptimizationConfig | None = None,
 ) -> GatewayResponse:
     """
     Route a validated chat request through the gateway and return the
@@ -134,6 +142,12 @@ def dispatch(
         Optional InterventionConfig override.  Defaults to the module-level
         singleton.
 
+    optimization_config:
+        Optional OptimizationConfig override.  When an OPTIMIZE decision
+        fires, the message list is passed through the context optimizer
+        with this config before being forwarded to the provider.
+        Defaults to the module-level singleton.
+
     Returns
     -------
     GatewayResponse
@@ -153,9 +167,10 @@ def dispatch(
     """
     started_at = datetime.now(tz=timezone.utc)
 
-    cb     = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
-    cfg    = intervention_config if intervention_config is not None else _default_intervention_config
-    sigs   = signals             if signals             is not None else DecisionInput()
+    cb      = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
+    cfg     = intervention_config if intervention_config is not None else _default_intervention_config
+    opt_cfg = optimization_config if optimization_config is not None else _default_optimization_config
+    sigs    = signals             if signals             is not None else DecisionInput()
 
     # 1. Budget check — record failure and re-raise if violated.
     try:
@@ -191,11 +206,35 @@ def dispatch(
 
     provider_name = getattr(provider, "PROVIDER_NAME", "unknown")
 
+    # 2b. Context optimization — applied when the decision engine signals
+    #     OPTIMIZE.  We evaluate decisions early here so the optimizer can
+    #     run before the actual provider call.  The intervention layer
+    #     (step 3) still runs and may decide to block; that is correct.
+    messages_to_send = list(request.messages)
+    optimization_result: OptimizationResult | None = None
+
+    # Pre-evaluate the decision so we know whether to optimize now.
+    # (intervene() will re-evaluate internally — that is intentional and
+    #  harmless since decide() is pure and cheap.)
+    _pre_decision = decide(sigs)
+    if _pre_decision.decision == Decision.OPTIMIZE:
+        optimization_result = optimize(messages_to_send, config=opt_cfg)
+        if optimization_result.status == OptimizationStatus.OPTIMIZED:
+            messages_to_send = optimization_result.messages
+            logger.info(
+                "request_id=%s context_optimized original_tokens=%d "
+                "optimized_tokens=%d tokens_saved=%d",
+                request.request_id,
+                optimization_result.original_token_count,
+                optimization_result.optimized_token_count,
+                optimization_result.tokens_saved,
+            )
+
     # 3. Intervention layer — decision engine + circuit breaker.
     #    Build a local callable so the intervene() function owns the call.
     def _provider_call():
         return provider.generate(
-            messages=request.messages,
+            messages=messages_to_send,
             max_tokens=request.max_tokens,
         )
 
