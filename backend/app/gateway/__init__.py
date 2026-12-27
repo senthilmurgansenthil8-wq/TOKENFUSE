@@ -19,9 +19,16 @@ Milestone 2 addition
    via the tracker module.  budget.record_usage() (the M1 log stub)
    is replaced by tracker calls so all usage data flows through one place.
 
+Milestone 8 addition
+--------------------
+6. Run the intervention layer (decision engine + circuit breaker) around
+   every provider call.  Blocked calls raise InterventionBlockedError so
+   the HTTP layer can return the correct status code.
+   The circuit breaker is a module-level singleton that persists across
+   requests within the same process.
+
 What is deliberately out of scope (future milestones)
 ------------------------------------------------------
-* Circuit breakers
 * Provider fallback / retry
 * Cost calculation
 * Persistent ledger writes
@@ -33,6 +40,14 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from app.engines.circuit_breaker import CircuitBreaker
+from app.engines.intervention import (
+    InterventionConfig,
+    InterventionResult,
+    InterventionType,
+    intervene,
+)
+from app.engines.decision import DecisionInput
 from app.gateway import budget, router, tracker
 from app.gateway.tracker import RequestStatus
 from app.gateway.types import GatewayRequest, GatewayResponse
@@ -49,7 +64,55 @@ class ProviderError(Exception):
     """Wraps an unexpected exception raised by a provider module."""
 
 
-def dispatch(request: GatewayRequest) -> GatewayResponse:
+class InterventionBlockedError(Exception):
+    """
+    Raised when the intervention layer blocks a request.
+
+    Attributes
+    ----------
+    intervention:
+        The InterventionResult that caused the block.
+    """
+
+    def __init__(self, message: str, intervention: InterventionResult) -> None:
+        super().__init__(message)
+        self.intervention = intervention
+
+
+# ---------------------------------------------------------------------------
+# Module-level singletons
+# ---------------------------------------------------------------------------
+
+# A single circuit breaker guards the provider layer for the lifetime of
+# the process.  Tests that need a fresh breaker should use the
+# reset_circuit_breaker() helper or pass their own breaker via
+# dispatch(..., circuit_breaker=...).
+_default_circuit_breaker = CircuitBreaker(
+    failure_threshold=5,
+    recovery_timeout_seconds=30.0,
+    name="gateway",
+)
+
+_default_intervention_config = InterventionConfig()
+
+
+def reset_circuit_breaker() -> None:
+    """
+    Reset the module-level circuit breaker to CLOSED state.
+
+    Intended for use in tests and controlled operational recovery.
+    Not required in normal operation.
+    """
+    _default_circuit_breaker.reset()
+
+
+def dispatch(
+    request: GatewayRequest,
+    *,
+    signals: DecisionInput | None = None,
+    circuit_breaker: CircuitBreaker | None = None,
+    intervention_config: InterventionConfig | None = None,
+) -> GatewayResponse:
     """
     Route a validated chat request through the gateway and return the
     provider's response.
@@ -59,6 +122,17 @@ def dispatch(request: GatewayRequest) -> GatewayResponse:
     request:
         A GatewayRequest assembled by the HTTP router from the validated
         ChatRequest and the pre-generated request_id.
+    signals:
+        Optional DecisionInput for the intervention engine.  When None,
+        an all-clear DecisionInput is used (no intervention pressure).
+        Pass explicit signals in tests or higher-level orchestrators that
+        have computed runtime pressure.
+    circuit_breaker:
+        Optional CircuitBreaker override.  Defaults to the module-level
+        singleton.  Pass a custom instance in tests for isolation.
+    intervention_config:
+        Optional InterventionConfig override.  Defaults to the module-level
+        singleton.
 
     Returns
     -------
@@ -73,8 +147,15 @@ def dispatch(request: GatewayRequest) -> GatewayResponse:
         If max_tokens exceeds the gateway ceiling.
     ProviderError
         If the provider module raises an unexpected exception.
+    InterventionBlockedError
+        If the intervention layer (decision engine or circuit breaker)
+        determines the request must not proceed.
     """
     started_at = datetime.now(tz=timezone.utc)
+
+    cb     = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
+    cfg    = intervention_config if intervention_config is not None else _default_intervention_config
+    sigs   = signals             if signals             is not None else DecisionInput()
 
     # 1. Budget check — record failure and re-raise if violated.
     try:
@@ -110,13 +191,23 @@ def dispatch(request: GatewayRequest) -> GatewayResponse:
 
     provider_name = getattr(provider, "PROVIDER_NAME", "unknown")
 
-    # 3. Call provider — record failure and re-raise on unexpected error.
-    try:
-        message, usage = provider.generate(
+    # 3. Intervention layer — decision engine + circuit breaker.
+    #    Build a local callable so the intervene() function owns the call.
+    def _provider_call():
+        return provider.generate(
             messages=request.messages,
             max_tokens=request.max_tokens,
         )
+
+    try:
+        intervention_result, call_return = intervene(
+            signals=sigs,
+            circuit_breaker=cb,
+            config=cfg,
+            call=_provider_call,
+        )
     except Exception as exc:
+        # The provider callable raised — wrap and record as before.
         _t = _elapsed_ms(started_at)
         logger.exception(
             "request_id=%s provider_error provider=%s model=%s",
@@ -136,6 +227,36 @@ def dispatch(request: GatewayRequest) -> GatewayResponse:
         raise ProviderError(
             f"Provider '{provider_name}' raised an unexpected error."
         ) from exc
+
+    # 3a. Intervention blocked the request — record failure and raise.
+    if not intervention_result.allowed:
+        _t = _elapsed_ms(started_at)
+        logger.warning(
+            "request_id=%s intervention=%s decision=%s signals=%s",
+            request.request_id,
+            intervention_result.intervention_type.value,
+            intervention_result.decision.value,
+            intervention_result.message,
+        )
+        tracker.record_failure(
+            request_id=request.request_id,
+            model=request.model,
+            provider=provider_name,
+            started_at=started_at,
+            duration_ms=_t,
+            status=RequestStatus.PROVIDER_ERROR,
+            error_detail=(
+                f"Intervention blocked: {intervention_result.intervention_type.value}"
+            ),
+        )
+        raise InterventionBlockedError(
+            intervention_result.message,
+            intervention=intervention_result,
+        )
+
+    # 3b. Allowed — call_return holds the (message, usage) tuple.
+    assert call_return is not None, "intervene() returned allowed=True but no call_return"
+    message, usage = call_return
 
     # 4. Build response.
     response = GatewayResponse(

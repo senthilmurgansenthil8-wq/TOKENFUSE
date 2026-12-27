@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.gateway import (
     BudgetError,
+    InterventionBlockedError,
     ProviderError,
     UnsupportedModelError,
     dispatch,
@@ -70,6 +71,8 @@ async def chat(request: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except BudgetError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except InterventionBlockedError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
