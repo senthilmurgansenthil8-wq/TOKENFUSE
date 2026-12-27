@@ -14,9 +14,10 @@ Startup sequence
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from typing import AsyncGenerator, List
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
@@ -97,6 +98,53 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         content={"detail": "An internal error occurred. Check server logs."},
     )
 
+
+# ---------------------------------------------------------------------------
+# CORS configuration
+# ---------------------------------------------------------------------------
+
+def _parse_cors_origins(raw: str | None) -> List[str]:
+    """
+    Parse the CORS_ORIGINS setting into an explicit allow-list.
+
+    Security rules
+    --------------
+    * Entries are split on commas and stripped.
+    * Empty entries are dropped.
+    * The wildcard "*" is NEVER honoured — it is dropped with a warning so
+      a misconfigured environment can never widen access to every origin.
+    * Duplicates are removed while preserving order.
+    * An empty/blank value yields an empty list (deny-all cross-origin),
+      never a wildcard fallback.
+    """
+    if not raw:
+        return []
+    origins: List[str] = []
+    for entry in raw.split(","):
+        origin = entry.strip()
+        if not origin:
+            continue
+        if origin == "*":
+            logger.warning("cors_wildcard_origin_ignored")
+            continue
+        if origin not in origins:
+            origins.append(origin)
+    return origins
+
+
+_CORS_ALLOW_METHODS = ["GET", "POST", "OPTIONS"]
+_CORS_ALLOW_HEADERS = ["Content-Type", "Authorization"]
+
+# Explicit allow-list only — no allow_origins=["*"], no regex origins,
+# and credentials stay disabled because no endpoint uses cookies or
+# Authorization-based identity today.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_parse_cors_origins(settings.cors_origins),
+    allow_methods=_CORS_ALLOW_METHODS,
+    allow_headers=_CORS_ALLOW_HEADERS,
+    allow_credentials=False,
+)
 
 # ---------------------------------------------------------------------------
 # Routers

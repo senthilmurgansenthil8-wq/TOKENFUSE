@@ -29,6 +29,18 @@ class Settings(BaseSettings):
     db_path: str = "data/usage.db"
     # Placeholder – real provider keys would live here as SecretStr
     # openai_api_key: SecretStr = SecretStr("")
+    # CORS: comma-separated exact origins permitted to call this API
+    # cross-origin from a browser.  Wildcards are never honoured (the
+    # parser drops "*" outright), credentials are not enabled, and the
+    # default list only covers local frontend development servers.
+    # Example env override:
+    #   CORS_ORIGINS=http://localhost:3000,https://app.example.com
+    cors_origins: str = (
+        "http://localhost:3000,"
+        "http://127.0.0.1:3000,"
+        "http://localhost:5173,"
+        "http://127.0.0.1:5173"
+    )
 
 
 settings = Settings()
