@@ -50,6 +50,7 @@ What is deliberately out of scope (future milestones)
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Optional
 
 from app.engines.circuit_breaker import CircuitBreaker
 from app.engines.budget_guardian import (
@@ -236,19 +237,24 @@ def dispatch(
     #     and reserve it atomically against the request/task/agent/global
     #     hard limits BEFORE provider execution.  Fail-closed: a request
     #     predicted to exceed any limit is rejected as BudgetError.
+    #     Reservations are scoped to the request's agent_id / task_id
+    #     (Milestone 11 Phase 3); missing or blank identities fall back
+    #     to the shared "default" scope so older callers are unaffected.
+    task_scope  = _scope_id(request.task_id)
+    agent_scope = _scope_id(request.agent_id)
     prompt_estimate = estimate_messages_tokens(request.messages)
     prediction = bg.predict(
         prompt_tokens=prompt_estimate,
         completion_tokens=request.max_tokens,
-        task_id="default",
-        agent_id="default",
+        task_id=task_scope,
+        agent_id=agent_scope,
     )
     try:
         bg.reserve(
             request_id=request.request_id,
             tokens=prediction.predicted_tokens,
-            task_id="default",
-            agent_id="default",
+            task_id=task_scope,
+            agent_id=agent_scope,
         )
     except BudgetExceededError as exc:
         _t = _elapsed_ms(started_at)
@@ -424,3 +430,17 @@ def dispatch(
 def _elapsed_ms(started_at: datetime) -> float:
     """Return wall-clock milliseconds since *started_at*."""
     return (datetime.now(tz=timezone.utc) - started_at).total_seconds() * 1000
+
+
+def _scope_id(value: Optional[str]) -> str:
+    """
+    Normalise a caller-supplied identity scope for budget accounting.
+
+    Returns the stripped value, or "default" when the value is missing,
+    empty or whitespace-only — the safe fallback that keeps requests
+    without agent/task identity (all pre-M11 callers) fully compatible.
+    """
+    if value is None:
+        return "default"
+    stripped = value.strip()
+    return stripped if stripped else "default"

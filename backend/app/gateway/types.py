@@ -22,12 +22,22 @@ class GatewayRequest:
 
     Fields mirror ChatRequest but carry only what the gateway needs,
     keeping provider selection logic independent of HTTP concerns.
+
+    agent_id / task_id (Milestone 11 Phase 3):
+        Optional identity scopes for budget accounting.  Both default to
+        "default" so existing callers — positional or keyword — remain
+        fully backward compatible.  When supplied, the Token Budget
+        Guardian attributes reservations and consumed usage to the
+        caller's per-agent / per-task budgets instead of the shared
+        "default" scope; global enforcement still aggregates every scope.
     """
 
     request_id: str
     model: str
     messages: List[Message]
     max_tokens: int
+    agent_id: str = "default"
+    task_id: str = "default"
 
 
 @dataclass(frozen=True)
