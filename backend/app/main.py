@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import chat, health
+from app.routers import chat, health, analytics
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -44,8 +44,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         settings.app_version,
         settings.environment,
     )
+
+    # Attach the persistent ledger to the shared UsageStore so every
+    # request tracked in memory is also written to SQLite.
+    from app.gateway.persistence import LedgerDB, LedgerError
+    from app.gateway import tracker as _tracker
+    ledger: LedgerDB | None = None
+    try:
+        ledger = LedgerDB(settings.db_path)
+        _tracker.store._ledger = ledger
+        logger.info("ledger attached db_path=%s", settings.db_path)
+    except LedgerError:
+        logger.error(
+            "ledger_init_failed: gateway will run without persistence"
+        )
+
     yield
-    # --- shutdown (add cleanup here when needed) ---
+
+    # --- shutdown ---
+    if ledger is not None:
+        ledger.close()
+        logger.info("ledger closed")
 
 
 # ---------------------------------------------------------------------------
@@ -85,3 +104,4 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 app.include_router(health.router, tags=["Health"])
 app.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
+app.include_router(analytics.router, prefix="/api/v1", tags=["Analytics"])

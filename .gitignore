@@ -36,3 +36,5 @@ temp/
 *.bak
 *.orig
 *.backup
+# Local database
+backend/data/

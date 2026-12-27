@@ -127,3 +127,101 @@ class HealthResponse(BaseModel):
     status: str = Field(default="ok")
     version: str
     environment: str
+
+
+# ---------------------------------------------------------------------------
+# Analytics models  (Milestone 5 — read-only, no sensitive fields)
+# ---------------------------------------------------------------------------
+
+
+class UsageRecordOut(BaseModel):
+    """
+    A single usage record as returned by GET /api/v1/usage.
+
+    Contains only structural/metadata fields.  No prompt text,
+    no credentials, no raw error messages.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    request_id: str
+    model: str
+    provider: str
+    started_at: str              # ISO-8601 UTC string
+    duration_ms: float
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    tokens_are_estimated: bool
+    status: str
+    error_detail: Optional[str] = Field(
+        default=None,
+        description="Safe error category only; never raw exception text.",
+    )
+
+
+class UsageListResponse(BaseModel):
+    """Paginated response for GET /api/v1/usage."""
+
+    model_config = {"extra": "forbid"}
+
+    total: int = Field(..., description="Total records matching the filter.")
+    page: int
+    page_size: int
+    records: List[UsageRecordOut]
+
+
+class CostSummary(BaseModel):
+    """Simulated cost figures included in the summary response."""
+
+    model_config = {"extra": "forbid"}
+
+    input_cost_usd: str   # Decimal serialised as string
+    output_cost_usd: str
+    total_cost_usd: str
+    is_simulated: bool = Field(
+        ...,
+        description=(
+            "True when all costs are derived from the mock provider "
+            "and do not represent real charges."
+        ),
+    )
+
+
+class UsageSummaryResponse(BaseModel):
+    """Response for GET /api/v1/usage/summary."""
+
+    model_config = {"extra": "forbid"}
+
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    total_prompt_tokens: int
+    total_completion_tokens: int
+    total_tokens: int
+    cost_summary: CostSummary
+
+
+class ProviderModelStats(BaseModel):
+    """Stats for one provider+model combination."""
+
+    model_config = {"extra": "forbid"}
+
+    provider: str
+    model: str
+    request_count: int
+    successful_requests: int
+    failed_requests: int
+    total_prompt_tokens: int
+    total_completion_tokens: int
+    total_tokens: int
+    tokens_are_estimated: bool
+
+
+class UsageByProviderResponse(BaseModel):
+    """Response for GET /api/v1/usage/providers."""
+
+    model_config = {"extra": "forbid"}
+
+    total_providers: int
+    providers: List[ProviderModelStats]

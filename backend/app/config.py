@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     environment: str = "development"
     log_level: str = "INFO"
+    # SQLite database path for the persistent usage ledger.
+    # Relative paths are resolved from the working directory at startup.
+    # Use ":memory:" to disable file persistence (useful in tests).
+    db_path: str = "data/usage.db"
     # Placeholder – real provider keys would live here as SecretStr
     # openai_api_key: SecretStr = SecretStr("")
 
