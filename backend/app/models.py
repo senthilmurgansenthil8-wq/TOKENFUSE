@@ -62,6 +62,24 @@ class ChatRequest(BaseModel):
         le=4096,
         description="Maximum tokens to generate in the response.",
     )
+    language: Optional[str] = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "Optional programming language metadata (e.g. python, javascript, "
+            "typescript, java, c, cpp, csharp, go, rust, php, ruby, kotlin, swift). "
+            "When omitted, TOKENFUSE auto-detects from code fences or syntax heuristics."
+        ),
+        examples=["typescript"],
+    )
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        from app.engines.language import normalize_language
+        return normalize_language(v)
 
     @field_validator("messages")
     @classmethod
@@ -112,6 +130,10 @@ class ChatResponse(BaseModel):
         ),
     )
     provider: str = Field(..., description="Name of the provider that served the request.")
+    language: str = Field(
+        default="unknown",
+        description="Normalized programming language (explicit hint or auto-detected).",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +176,10 @@ class UsageRecordOut(BaseModel):
     total_tokens: int
     tokens_are_estimated: bool
     status: str
+    language: str = Field(
+        default="unknown",
+        description="Normalized programming language id (e.g. python, typescript, go, unknown).",
+    )
     error_detail: Optional[str] = Field(
         default=None,
         description="Safe error category only; never raw exception text.",

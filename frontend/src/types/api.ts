@@ -310,6 +310,7 @@ export interface ChatGatewayRequest {
   temperature?: number;
   max_tokens?: number;
   provider?: string;
+  language?: string;
 }
 
 export interface GatewayMeteringMeta {
@@ -317,6 +318,7 @@ export interface GatewayMeteringMeta {
   traceId: string;
   provider: string;
   model: string;
+  language?: string;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;

@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import alerts, analytics, budget, chat, comparison, health, loops, models, protection
+from app.routers import alerts, analytics, budget, chat, comparison, health, languages, loops, models, protection
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -80,8 +80,10 @@ app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description=(
-        "TOKENFUSE is an AI gateway that routes chat requests to cost-efficient "
-        "language models and returns estimated token-usage metadata with every response."
+        "TOKENFUSE is a multi-language AI runtime gateway and FinOps platform. "
+        "It detects, meters, and groups token usage across 13 programming languages "
+        "(Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP, Ruby, "
+        "Kotlin, Swift) while enforcing budgets, loop detection, and runtime protection."
     ),
     docs_url="/docs",
     redoc_url="/redoc",
@@ -157,6 +159,7 @@ app.add_middleware(
 app.include_router(health.router, tags=["Health"])
 app.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
 app.include_router(models.router, prefix="/api/v1", tags=["Models"])
+app.include_router(languages.router, prefix="/api/v1", tags=["Languages"])
 app.include_router(analytics.router, prefix="/api/v1", tags=["Analytics"])
 app.include_router(budget.router, prefix="/api/v1", tags=["Budget"])
 app.include_router(loops.router, prefix="/api/v1", tags=["Loop Detection"])

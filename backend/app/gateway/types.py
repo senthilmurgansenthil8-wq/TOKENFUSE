@@ -38,6 +38,7 @@ class GatewayRequest:
     max_tokens: int
     agent_id: str = "default"
     task_id: str = "default"
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -51,3 +52,4 @@ class GatewayResponse:
     usage: TokenUsage
     provider_name: str
     model_name: str
+    language: str = "unknown"
