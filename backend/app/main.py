@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import budget, chat, health, analytics
+from app.routers import alerts, analytics, budget, chat, comparison, health, loops, models, protection
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -46,14 +46,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         settings.environment,
     )
 
-    # Attach the persistent ledger to the shared UsageStore so every
-    # request tracked in memory is also written to SQLite.
+    # Attach the persistent ledger to the shared UsageStore and RuntimeMonitor
+    # so usage, configs, loops, protection events, alerts, and optimization
+    # runs persist across restarts.
+    from app.engines.runtime_monitor import runtime_monitor
     from app.gateway.persistence import LedgerDB, LedgerError
-    from app.gateway import tracker as _tracker
+    from app.gateway import _default_budget_guardian, tracker as _tracker
     ledger: LedgerDB | None = None
     try:
         ledger = LedgerDB(settings.db_path)
         _tracker.store._ledger = ledger
+        runtime_monitor.attach_ledger(ledger, budget_guardian=_default_budget_guardian)
         logger.info("ledger attached db_path=%s", settings.db_path)
     except LedgerError:
         logger.error(
@@ -63,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     yield
 
     # --- shutdown ---
+    runtime_monitor.detach_ledger()
     if ledger is not None:
         ledger.close()
         logger.info("ledger closed")
@@ -152,5 +156,10 @@ app.add_middleware(
 
 app.include_router(health.router, tags=["Health"])
 app.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
+app.include_router(models.router, prefix="/api/v1", tags=["Models"])
 app.include_router(analytics.router, prefix="/api/v1", tags=["Analytics"])
 app.include_router(budget.router, prefix="/api/v1", tags=["Budget"])
+app.include_router(loops.router, prefix="/api/v1", tags=["Loop Detection"])
+app.include_router(protection.router, prefix="/api/v1", tags=["Protection"])
+app.include_router(alerts.router, prefix="/api/v1", tags=["Alerts"])
+app.include_router(comparison.router, prefix="/api/v1", tags=["Comparison"])
