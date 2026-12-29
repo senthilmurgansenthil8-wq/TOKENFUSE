@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,17 +14,16 @@ import { SurfaceCard } from '@/components/cards/SurfaceCard';
 import { Badge } from '@/components/cards/Badge';
 import { sendGatewayChat } from '@/services/gatewayService';
 import { getApiBaseUrl } from '@/services/apiClient';
-import { API_ENDPOINTS, PLANNED_BACKEND_FEATURES } from '@/services/config';
+import { API_ENDPOINTS } from '@/services/config';
 import { formatCurrency, formatLatency } from '@/utils/format';
 import type { ChatGatewayResponse } from '@/types/api';
 
 const MODEL_PRESETS = ['mock-v1'];
 
 export function ChatTesterPanel() {
+  const queryClient = useQueryClient();
   const [prompt, setPrompt] = useState('Explain in two sentences how TOKENFUSE prevents runaway AI agent loops.');
   const [model, setModel] = useState('mock-v1');
-  const [provider, setProvider] = useState('');
-  const [temperature, setTemperature] = useState('0.2');
   const [maxTokens, setMaxTokens] = useState('256');
   // Session-only memory state — never persisted to localStorage or URL.
   const [apiKey, setApiKey] = useState('');
@@ -33,7 +33,7 @@ export function ChatTesterPanel() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<ChatGatewayResponse | null>(null);
 
-  const targetUrl = `${getApiBaseUrl()}${API_ENDPOINTS.chatCompletions}`;
+  const targetUrl = `${getApiBaseUrl()}${API_ENDPOINTS.chat}`;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,14 +42,9 @@ export function ChatTesterPanel() {
       setErrorMsg('Please enter a prompt message before sending.');
       return;
     }
-    const parsedTemp = temperature.trim() === '' ? undefined : Number(temperature);
-    if (parsedTemp !== undefined && (!Number.isFinite(parsedTemp) || parsedTemp < 0 || parsedTemp > 2)) {
-      setErrorMsg('Temperature must be between 0.0 and 2.0.');
-      return;
-    }
     const parsedMax = maxTokens.trim() === '' ? undefined : Number(maxTokens);
-    if (parsedMax !== undefined && (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 128000)) {
-      setErrorMsg('Max tokens must be a whole number between 1 and 128,000.');
+    if (parsedMax !== undefined && (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 4096)) {
+      setErrorMsg('Max tokens must be a whole number between 1 and 4,096 (backend ChatRequest limit).');
       return;
     }
 
@@ -59,15 +54,15 @@ export function ChatTesterPanel() {
     try {
       const response = await sendGatewayChat(
         {
-          model: model.trim() || 'gpt-4o-mini',
+          model: model.trim() || 'mock-v1',
           messages: [{ role: 'user', content: trimmedPrompt }],
-          ...(parsedTemp !== undefined ? { temperature: parsedTemp } : {}),
           ...(parsedMax !== undefined ? { max_tokens: parsedMax } : {}),
-          ...(provider.trim() ? { provider: provider.trim() } : {}),
         },
         { apiKey },
       );
       setResult(response);
+      void queryClient.invalidateQueries({ queryKey: ['telemetry'] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -82,7 +77,7 @@ export function ChatTesterPanel() {
   return (
     <div className="space-y-5">
       {/* Schema alignment notice */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-[#00A3FE]/30 bg-[#00A3FE]/8 px-4 py-3 text-xs text-[#7DD3FC]">
+      <div className="flex items-start gap-2.5 rounded-xl border border-tf-primary/30 bg-tf-primary/8 px-4 py-3 text-xs text-tf-text">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="space-y-1">
           <p>
@@ -93,8 +88,8 @@ export function ChatTesterPanel() {
             using the strict <code>ChatRequest</code> schema verified in{' '}
             <code>backend/app/models.py</code> (logical model: <code>mock-v1</code>).
           </p>
-          <p className="text-[11px] text-[#7DD3FC]/80">
-            Note: {PLANNED_BACKEND_FEATURES.legacyChatAlias}.
+          <p className="text-[11px] text-tf-text/80">
+            Schema: <code>model</code> (<code>mock-v1</code>), <code>messages</code>, <code>max_tokens</code> (1–4,096).
           </p>
         </div>
       </div>
@@ -113,8 +108,8 @@ export function ChatTesterPanel() {
                 rows={4}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Enter a test message to send to POST /v1/chat/completions…"
-                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] p-3 text-xs text-[#FFFFFF] placeholder:text-slate-600 focus:border-[#00A3FE]/60"
+                placeholder="Enter a test message to send to POST /api/v1/chat…"
+                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] p-3 text-xs text-[#FFFFFF] placeholder:text-slate-600 focus:border-tf-primary/60"
               />
             </label>
 
@@ -136,42 +131,11 @@ export function ChatTesterPanel() {
               </label>
 
               <label className="block space-y-1.5 text-xs">
-                <span className="font-medium text-[#A1A1AA]">Provider Override (optional)</span>
-                <select
-                  value={provider}
-                  onChange={(e) => setProvider(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF]"
-                >
-                  <option value="">Auto-route by model</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="google">Google</option>
-                  <option value="groq">Groq</option>
-                  <option value="mistral">Mistral</option>
-                  <option value="bedrock">Amazon Bedrock</option>
-                  <option value="mock">Backend Mock Provider (dev)</option>
-                </select>
-              </label>
-
-              <label className="block space-y-1.5 text-xs">
-                <span className="font-medium text-[#A1A1AA]">Temperature (0–2)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={2}
-                  step="0.1"
-                  value={temperature}
-                  onChange={(e) => setTemperature(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF]"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-xs">
-                <span className="font-medium text-[#A1A1AA]">Max Tokens</span>
+                <span className="font-medium text-[#A1A1AA]">Max Tokens (1–4,096)</span>
                 <input
                   type="number"
                   min={1}
-                  max={128000}
+                  max={4096}
                   value={maxTokens}
                   onChange={(e) => setMaxTokens(e.target.value)}
                   className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF]"
@@ -198,7 +162,7 @@ export function ChatTesterPanel() {
               <button
                 type="submit"
                 disabled={isSending}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#00A3FE] to-[#00A3FE] px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-[#00A3FE]/20 transition hover:brightness-110 disabled:opacity-60"
+                className="tf-btn-gradient inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
               >
                 {isSending ? (
                   <>
@@ -217,7 +181,7 @@ export function ChatTesterPanel() {
                 <button
                   type="button"
                   onClick={() => setApiKey('')}
-                  className="text-[11px] text-[#A1A1AA] hover:text-[#FF6EB0]"
+                  className="text-[11px] text-[#A1A1AA] hover:text-tf-secondary-text"
                 >
                   Clear key from memory
                 </button>
@@ -246,13 +210,13 @@ export function ChatTesterPanel() {
           {errorMsg && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-[#FF2E88]/35 bg-[#FF2E88]/10 p-4 text-xs text-[#FF6EB0]"
+              className="flex items-start gap-2.5 rounded-xl border border-tf-secondary/35 bg-tf-secondary/10 p-4 text-xs text-tf-secondary-text"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div className="space-y-1">
                 <p className="font-semibold">Request Failed</p>
                 <p className="leading-relaxed">{errorMsg}</p>
-                <p className="text-[11px] text-[#FF6EB0]/80">
+                <p className="text-[11px] text-tf-secondary-text/80">
                   Ensure the FastAPI backend is running at <code>{getApiBaseUrl()}</code> (configurable in Settings).
                 </p>
               </div>
@@ -271,8 +235,8 @@ export function ChatTesterPanel() {
 
           {isSending && (
             <div className="flex flex-col items-center justify-center gap-2 py-14 text-xs text-[#A1A1AA]">
-              <Loader2 className="h-6 w-6 animate-spin text-[#00A3FE]" />
-              <span>Awaiting response from {API_ENDPOINTS.chatCompletions}…</span>
+              <Loader2 className="h-6 w-6 animate-spin text-tf-primary" />
+              <span>Awaiting response from {API_ENDPOINTS.chat}…</span>
             </div>
           )}
 

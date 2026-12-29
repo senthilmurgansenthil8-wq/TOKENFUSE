@@ -28,15 +28,18 @@ Security
 
 from __future__ import annotations
 
-from decimal import Decimal
-from typing import List, Optional
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.gateway import tracker as _tracker
 from app.gateway.persistence import LedgerDB, LedgerError
 from app.gateway.tracker import RequestStatus, UsageRecord
-from app.engines.cost import PRICING_REGISTRY, calculate
+from app.engines.cost import PRICING_REGISTRY, CostStatus, calculate
+from app.engines.runtime_monitor import runtime_monitor
 from app.logging_config import get_logger
 from app.models import (
     CostSummary,
@@ -291,3 +294,220 @@ def usage_by_provider(
         total_providers=len(stats),
         providers=stats,
     )
+
+
+# ---------------------------------------------------------------------------
+# Extended Token & Cost Analytics + Configurable Pricing
+# ---------------------------------------------------------------------------
+
+class PricingConfigIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    model: str = Field(..., min_length=1, max_length=64)
+    provider: str = Field(..., min_length=1, max_length=64)
+    input_per_million_usd: str = Field(..., min_length=1, max_length=32)
+    output_per_million_usd: str = Field(..., min_length=1, max_length=32)
+    label: str = Field(default="Configured estimate", max_length=120)
+
+
+@router.get(
+    "/analytics/tokens",
+    summary="Detailed token analytics: daily, monthly, provider, model breakdowns.",
+    tags=["Analytics"],
+)
+def token_analytics(
+    ledger: Optional[LedgerDB] = Depends(_get_ledger),
+) -> Dict[str, Any]:
+    all_records = _load_records(ledger)
+    daily: Dict[str, Dict[str, int]] = defaultdict(lambda: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
+    monthly: Dict[str, Dict[str, int]] = defaultdict(lambda: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
+    by_provider: Dict[str, Dict[str, Any]] = {}
+    by_model: Dict[str, Dict[str, Any]] = {}
+
+    total_in = 0
+    total_out = 0
+    total_tok = 0
+
+    for r in all_records:
+        iso = r.started_at.isoformat()
+        day = iso[:10]
+        month = iso[:7]
+        total_in += r.prompt_tokens
+        total_out += r.completion_tokens
+        total_tok += r.total_tokens
+
+        daily[day]["input_tokens"] += r.prompt_tokens
+        daily[day]["output_tokens"] += r.completion_tokens
+        daily[day]["total_tokens"] += r.total_tokens
+        daily[day]["requests"] += 1
+
+        monthly[month]["input_tokens"] += r.prompt_tokens
+        monthly[month]["output_tokens"] += r.completion_tokens
+        monthly[month]["total_tokens"] += r.total_tokens
+        monthly[month]["requests"] += 1
+
+        p = by_provider.setdefault(r.provider, {"provider": r.provider, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
+        p["input_tokens"] += r.prompt_tokens
+        p["output_tokens"] += r.completion_tokens
+        p["total_tokens"] += r.total_tokens
+        p["requests"] += 1
+
+        m_key = (r.provider, r.model)
+        m = by_model.setdefault(m_key, {"provider": r.provider, "model": r.model, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
+        m["input_tokens"] += r.prompt_tokens
+        m["output_tokens"] += r.completion_tokens
+        m["total_tokens"] += r.total_tokens
+        m["requests"] += 1
+
+    return {
+        "totals": {
+            "input_tokens": total_in,
+            "output_tokens": total_out,
+            "total_tokens": total_tok,
+            "total_requests": len(all_records),
+            "avg_tokens_per_request": round(total_tok / len(all_records)) if all_records else 0,
+        },
+        "daily": [{"date": d, **vals} for d, vals in sorted(daily.items())],
+        "monthly": [{"month": mo, **vals} for mo, vals in sorted(monthly.items())],
+        "by_provider": sorted(by_provider.values(), key=lambda x: x["total_tokens"], reverse=True),
+        "by_model": sorted(by_model.values(), key=lambda x: x["total_tokens"], reverse=True),
+    }
+
+
+@router.get(
+    "/analytics/costs",
+    summary="Calculated estimated cost analytics using configurable provider pricing.",
+    tags=["Analytics"],
+)
+def cost_analytics(
+    ledger: Optional[LedgerDB] = Depends(_get_ledger),
+) -> Dict[str, Any]:
+    all_records = _load_records(ledger)
+    registry = runtime_monitor.get_effective_pricing_registry()
+
+    total_input_cost = Decimal("0")
+    total_output_cost = Decimal("0")
+    daily: Dict[str, Dict[str, Any]] = {}
+    monthly: Dict[str, Dict[str, Any]] = {}
+    by_provider: Dict[str, Dict[str, Any]] = {}
+    by_model: Dict[str, Dict[str, Any]] = {}
+    statuses_seen: set[str] = set()
+
+    for r in all_records:
+        if r.status != RequestStatus.SUCCESS:
+            continue
+        res = calculate(
+            prompt_tokens=r.prompt_tokens,
+            completion_tokens=r.completion_tokens,
+            model=r.model,
+            provider=r.provider,
+            tokens_are_estimated=r.tokens_are_estimated,
+            registry=registry,
+        )
+        statuses_seen.add(str(res.status))
+        total_input_cost += res.input_cost
+        total_output_cost += res.output_cost
+
+        iso = r.started_at.isoformat()
+        day = iso[:10]
+        month = iso[:7]
+
+        d_b = daily.setdefault(day, {"date": day, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0})
+        d_b["input_cost"] += res.input_cost
+        d_b["output_cost"] += res.output_cost
+        d_b["total_cost"] += res.total_cost
+        d_b["tokens"] += r.total_tokens
+
+        m_b = monthly.setdefault(month, {"month": month, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0})
+        m_b["input_cost"] += res.input_cost
+        m_b["output_cost"] += res.output_cost
+        m_b["total_cost"] += res.total_cost
+        m_b["tokens"] += r.total_tokens
+
+        p_b = by_provider.setdefault(r.provider, {"provider": r.provider, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0, "requests": 0})
+        p_b["input_cost"] += res.input_cost
+        p_b["output_cost"] += res.output_cost
+        p_b["total_cost"] += res.total_cost
+        p_b["tokens"] += r.total_tokens
+        p_b["requests"] += 1
+
+        mod_b = by_model.setdefault(r.model, {"model": r.model, "provider": r.provider, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0, "requests": 0, "cost_status": str(res.status)})
+        mod_b["input_cost"] += res.input_cost
+        mod_b["output_cost"] += res.output_cost
+        mod_b["total_cost"] += res.total_cost
+        mod_b["tokens"] += r.total_tokens
+        mod_b["requests"] += 1
+
+    if CostStatus.OK in statuses_seen:
+        cost_basis = "estimated"
+    elif CostStatus.SIMULATED in statuses_seen:
+        cost_basis = "simulated"
+    elif CostStatus.UNKNOWN in statuses_seen:
+        cost_basis = "unpriced"
+    else:
+        cost_basis = "simulated"
+
+    def _ser(bucket: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            **bucket,
+            "input_cost_usd": str(bucket.pop("input_cost")),
+            "output_cost_usd": str(bucket.pop("output_cost")),
+            "total_cost_usd": str(bucket.pop("total_cost")),
+        }
+
+    total_cost = total_input_cost + total_output_cost
+    return {
+        "currency": "USD",
+        "cost_basis": cost_basis,
+        "is_estimated": True,
+        "totals": {
+            "input_cost_usd": str(total_input_cost),
+            "output_cost_usd": str(total_output_cost),
+            "total_cost_usd": str(total_cost),
+        },
+        "pricing": runtime_monitor.get_pricing_table(),
+        "daily": [_ser(dict(v)) for _, v in sorted(daily.items())],
+        "monthly": [_ser(dict(v)) for _, v in sorted(monthly.items())],
+        "by_provider": [_ser(dict(v)) for v in by_provider.values()],
+        "by_model": [_ser(dict(v)) for v in by_model.values()],
+        "note": (
+            "Calculated from configured per-1M-token pricing rates. "
+            "Estimates are not actual provider invoices."
+            if cost_basis == "estimated"
+            else "Mock provider pricing is $0.00 (simulated). Configure rates via POST /api/v1/analytics/pricing for estimated costs."
+        ),
+    }
+
+
+@router.get(
+    "/analytics/pricing",
+    summary="List configurable provider/model pricing entries (USD per 1M tokens).",
+    tags=["Analytics"],
+)
+def get_pricing() -> Dict[str, Any]:
+    return {"currency": "USD", "pricing": runtime_monitor.get_pricing_table()}
+
+
+@router.post(
+    "/analytics/pricing",
+    summary="Configure estimated pricing for a provider/model (persisted in SQLite).",
+    tags=["Analytics"],
+)
+def set_pricing(body: PricingConfigIn) -> Dict[str, Any]:
+    try:
+        inp = Decimal(body.input_per_million_usd)
+        out = Decimal(body.output_per_million_usd)
+    except InvalidOperation as exc:
+        raise HTTPException(status_code=400, detail="Pricing values must be valid decimal numbers.") from exc
+
+    if inp < Decimal("0") or out < Decimal("0"):
+        raise HTTPException(status_code=400, detail="Pricing rates must be >= 0.")
+
+    entry = runtime_monitor.upsert_pricing(
+        model=body.model,
+        provider=body.provider,
+        input_per_million=inp,
+        output_per_million=out,
+        label=body.label,
+    )
+    return {"status": "updated", "entry": entry}

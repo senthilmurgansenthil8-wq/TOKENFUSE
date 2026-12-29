@@ -17,6 +17,7 @@ import {
 import { AlertItem } from '@/components/alerts/AlertItem';
 import { useAppState } from '@/hooks/useAppState';
 import { useAlerts } from '@/hooks/useTelemetry';
+import { markAllAlertsReadOnBackend } from '@/services/telemetryService';
 import { cn } from '@/utils/cn';
 import type { AlertSeverity } from '@/types/api';
 
@@ -27,6 +28,7 @@ export function SystemAlertsPage() {
     toggleAlertRead,
     acknowledgeAlert,
     markAllAlertsRead,
+    useMockData,
   } = useAppState();
   const { data, isLoading, isError, error, refetch } = useAlerts();
 
@@ -89,6 +91,17 @@ export function SystemAlertsPage() {
 
   return (
     <div className="space-y-6">
+      {!useMockData && data?.meta.note && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#22C55E]/35 bg-[#22C55E]/8 px-4 py-3 text-xs text-[#86EFAC]">
+          <div className="flex items-start gap-2.5">
+            <CheckCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-semibold">System Alerts API Connected</p>
+              <p className="mt-0.5 text-[#BBF7D0]/85">{data.meta.note}</p>
+            </div>
+          </div>
+        </div>
+      )}
       {/* KPI row — clickable quick filters */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <button
@@ -163,9 +176,14 @@ export function SystemAlertsPage() {
             </select>
             <button
               type="button"
-              onClick={() => markAllAlertsRead(effectiveAlerts.map((a) => a.id))}
+              onClick={() => {
+                markAllAlertsRead(effectiveAlerts.map((a) => a.id));
+                if (!useMockData) {
+                  void markAllAlertsReadOnBackend().then(() => refetch());
+                }
+              }}
               disabled={unreadCount === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#00A3FE]/40 bg-[#00A3FE]/15 px-3 py-1.5 text-xs font-medium text-[#7DD3FC] transition hover:bg-[#00A3FE]/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-tf-primary/40 bg-tf-primary/15 px-3 py-1.5 text-xs font-medium text-tf-text transition hover:bg-tf-primary/25 disabled:opacity-40"
             >
               <CheckCheck className="h-3.5 w-3.5" />
               Mark All Read
@@ -182,7 +200,7 @@ export function SystemAlertsPage() {
               className={cn(
                 'rounded-full border px-3 py-1 text-xs font-medium transition',
                 severityFilter === tab.value
-                  ? 'border-[#00A3FE]/60 bg-[#00A3FE]/20 text-[#FFFFFF]'
+                  ? 'border-tf-primary/60 bg-tf-primary/20 text-[#FFFFFF]'
                   : 'border-slate-700/50 bg-[#0A0A0A] text-[#A1A1AA] hover:text-[#FFFFFF]',
               )}
             >
@@ -192,10 +210,17 @@ export function SystemAlertsPage() {
         </div>
 
         {filteredAlerts.length === 0 ? (
-          <EmptyState
-            title="No alerts match your filters"
-            description="Try switching severity or read filters back to All."
-          />
+          effectiveAlerts.length === 0 ? (
+            <EmptyState
+              title="No active alerts"
+              description="No alerts currently. System events will appear here when detected."
+            />
+          ) : (
+            <EmptyState
+              title="No alerts match your filters"
+              description="Try switching severity or read filters back to All."
+            />
+          )
         ) : (
           <div className="space-y-3">
             {filteredAlerts.map((alert) => (

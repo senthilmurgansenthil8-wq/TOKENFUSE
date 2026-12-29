@@ -49,7 +49,10 @@ What is deliberately out of scope (future milestones)
 
 from __future__ import annotations
 
+import hashlib
+import time
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 
 from app.engines.circuit_breaker import CircuitBreaker
@@ -72,6 +75,8 @@ from app.engines.intervention import (
     InterventionType,
     intervene,
 )
+from app.engines.loop_detector import Outcome as _LoopOutcome
+from app.engines.runtime_monitor import RuntimeProtectionError, runtime_monitor
 from app.gateway import budget, router, tracker
 from app.gateway.tracker import RequestStatus
 from app.gateway.types import GatewayRequest, GatewayResponse
@@ -191,6 +196,7 @@ def dispatch(
         determines the request must not proceed.
     """
     started_at = datetime.now(tz=timezone.utc)
+    t_perf_start = time.perf_counter()
 
     cb      = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
     cfg     = intervention_config if intervention_config is not None else _default_intervention_config
@@ -202,7 +208,7 @@ def dispatch(
     try:
         budget.enforce(request)
     except BudgetError as exc:
-        _t = _elapsed_ms(started_at)
+        _t = _elapsed_ms(t_perf_start)
         tracker.record_failure(
             request_id=request.request_id,
             model=request.model,
@@ -218,7 +224,7 @@ def dispatch(
     try:
         provider = router.get_provider(request.model)
     except UnsupportedModelError as exc:
-        _t = _elapsed_ms(started_at)
+        _t = _elapsed_ms(t_perf_start)
         tracker.record_failure(
             request_id=request.request_id,
             model=request.model,
@@ -242,6 +248,7 @@ def dispatch(
     #     to the shared "default" scope so older callers are unaffected.
     task_scope  = _scope_id(request.task_id)
     agent_scope = _scope_id(request.agent_id)
+    msg_fingerprint = _messages_fingerprint(request.messages)
     prompt_estimate = estimate_messages_tokens(request.messages)
     prediction = bg.predict(
         prompt_tokens=prompt_estimate,
@@ -249,6 +256,46 @@ def dispatch(
         task_id=task_scope,
         agent_id=agent_scope,
     )
+    # Enforce active Runtime Protection policies (only when using the shared singleton
+    # guardian/breaker so isolated unit tests remain unaffected unless explicitly testing).
+    if budget_guardian is None and circuit_breaker is None:
+        try:
+            runtime_monitor.check_pre_execution(
+                request_id=request.request_id,
+                model=request.model,
+                provider=provider_name,
+                predicted_tokens=prediction.predicted_tokens,
+                agent_id=agent_scope,
+                task_id=task_scope,
+            )
+        except RuntimeProtectionError as exc:
+            _t = _elapsed_ms(t_perf_start)
+            tracker.record_failure(
+                request_id=request.request_id,
+                model=request.model,
+                provider=provider_name,
+                started_at=started_at,
+                duration_ms=_t,
+                status=RequestStatus.BUDGET_EXCEEDED if exc.policy == "request_token_limit" else RequestStatus.PROVIDER_ERROR,
+                error_detail=f"Protection blocked: {exc.policy}",
+            )
+            blocked_intervention = InterventionResult(
+                intervention_type=(
+                    InterventionType.ENFORCE_BACKOFF
+                    if exc.policy == "request_rate_limit"
+                    else InterventionType.BLOCK_EXECUTION
+                ),
+                decision=(
+                    Decision.THROTTLE
+                    if exc.policy == "request_rate_limit"
+                    else Decision.TRIP
+                ),
+                allowed=False,
+                message=str(exc),
+                circuit_state=cb.state,
+            )
+            raise InterventionBlockedError(str(exc), intervention=blocked_intervention) from exc
+
     try:
         bg.reserve(
             request_id=request.request_id,
@@ -257,13 +304,42 @@ def dispatch(
             agent_id=agent_scope,
         )
     except BudgetExceededError as exc:
-        _t = _elapsed_ms(started_at)
+        _t = _elapsed_ms(t_perf_start)
         logger.warning(
             "request_id=%s budget_blocked predicted_tokens=%d scope=%s",
             request.request_id,
             prediction.predicted_tokens,
             exc.scope,
         )
+        if budget_guardian is None and circuit_breaker is None:
+            snap = bg.snapshot()
+            runtime_monitor.record_budget_history(
+                event_type="budget_blocked",
+                scope=exc.scope,
+                consumed_tokens=snap.consumed_tokens,
+                limit_tokens=exc.limit,
+                utilization_pct=snap.utilization_pct,
+                detail=f"Request {request.request_id} blocked in '{exc.scope}' scope.",
+            )
+            runtime_monitor.record_protection_event(
+                request_id=request.request_id,
+                policy=f"budget_limit:{exc.scope}",
+                action="blocked",
+                severity="high",
+                model=request.model,
+                provider=provider_name,
+                agent_id=agent_scope,
+                task_id=task_scope,
+                reason=str(exc),
+            )
+            runtime_monitor.emit_alert(
+                dedup_key=f"budget:blocked:{exc.scope}",
+                category="budget",
+                severity="high",
+                title=f"Token Budget Blocked ({exc.scope})",
+                description=str(exc),
+                source="budget_guardian",
+            )
         tracker.record_failure(
             request_id=request.request_id,
             model=request.model,
@@ -339,7 +415,7 @@ def dispatch(
         # without consuming tokens (failed requests are not double counted)
         # and wrap + record the failure as before.
         bg.abort(request_id=request.request_id)
-        _t = _elapsed_ms(started_at)
+        _t = _elapsed_ms(t_perf_start)
         logger.exception(
             "request_id=%s provider_error provider=%s model=%s",
             request.request_id,
@@ -355,6 +431,17 @@ def dispatch(
             status=RequestStatus.PROVIDER_ERROR,
             error_detail=f"Provider raised {type(exc).__name__}",
         )
+        if budget_guardian is None and circuit_breaker is None:
+            runtime_monitor.observe_request_for_loop(
+                request_id=request.request_id,
+                model=request.model,
+                provider=provider_name,
+                agent_id=agent_scope,
+                task_id=task_scope,
+                messages_count=len(request.messages),
+                message_fingerprint=msg_fingerprint,
+                outcome=_LoopOutcome.FAILURE,
+            )
         raise ProviderError(
             f"Provider '{provider_name}' raised an unexpected error."
         ) from exc
@@ -363,7 +450,7 @@ def dispatch(
     #     without consuming tokens, record failure and raise.
     if not intervention_result.allowed:
         bg.abort(request_id=request.request_id)
-        _t = _elapsed_ms(started_at)
+        _t = _elapsed_ms(t_perf_start)
         logger.warning(
             "request_id=%s intervention=%s decision=%s signals=%s",
             request.request_id,
@@ -408,7 +495,7 @@ def dispatch(
     )
 
     # 5. Record successful usage (replaces budget.record_usage stub).
-    _t = _elapsed_ms(started_at)
+    _t = _elapsed_ms(t_perf_start)
     tracker.record_success(
         request_id=request.request_id,
         model=response.model_name,
@@ -420,6 +507,56 @@ def dispatch(
         total_tokens=usage.total_tokens,
     )
 
+    # 6. Feed live RuntimeMonitor (only for default gateway calls so isolated
+    #    unit tests with custom guardian/breaker remain completely deterministic).
+    if budget_guardian is None and circuit_breaker is None:
+        snap = bg.snapshot()
+        runtime_monitor.observe_completed_usage(
+            request_id=request.request_id,
+            model=response.model_name,
+            provider=response.provider_name,
+            total_tokens=usage.total_tokens,
+            agent_id=agent_scope,
+            task_id=task_scope,
+            budget_utilization_pct=snap.utilization_pct,
+            budget_limit=snap.configured_budget,
+            budget_consumed=snap.consumed_tokens,
+        )
+        runtime_monitor.observe_request_for_loop(
+            request_id=request.request_id,
+            model=response.model_name,
+            provider=response.provider_name,
+            agent_id=agent_scope,
+            task_id=task_scope,
+            messages_count=len(request.messages),
+            message_fingerprint=msg_fingerprint,
+            outcome=_LoopOutcome.SUCCESS,
+        )
+        if optimization_result is not None and optimization_result.status == OptimizationStatus.OPTIMIZED:
+            from app.engines.cost import calculate as _calculate_cost
+
+            cost_saved = _calculate_cost(
+                prompt_tokens=optimization_result.tokens_saved,
+                completion_tokens=0,
+                model=response.model_name,
+                provider=response.provider_name,
+                tokens_are_estimated=(response.provider_name == "mock-provider"),
+                registry=runtime_monitor.get_effective_pricing_registry(),
+            ).total_cost
+            runtime_monitor.record_optimization_run(
+                request_id=request.request_id,
+                model=response.model_name,
+                provider=response.provider_name,
+                original_tokens=optimization_result.original_token_count,
+                optimized_tokens=optimization_result.optimized_token_count,
+                tokens_saved=optimization_result.tokens_saved,
+                original_latency_ms=_t,
+                optimized_latency_ms=_t,
+                estimated_cost_saved_usd=str(cost_saved if cost_saved > Decimal("0") else Decimal("0")),
+                status=optimization_result.status.value,
+                rationale=list(optimization_result.rationale),
+            )
+
     return response
 
 
@@ -427,9 +564,23 @@ def dispatch(
 # Internal helper
 # ---------------------------------------------------------------------------
 
-def _elapsed_ms(started_at: datetime) -> float:
-    """Return wall-clock milliseconds since *started_at*."""
-    return (datetime.now(tz=timezone.utc) - started_at).total_seconds() * 1000
+def _elapsed_ms(perf_start: float) -> float:
+    """Return monotonic elapsed milliseconds since *perf_start*."""
+    return (time.perf_counter() - perf_start) * 1000
+
+
+def _messages_fingerprint(messages: list) -> str:
+    """One-way structural SHA-256 fingerprint (never stores prompt text)."""
+    hasher = hashlib.sha256()
+    for m in messages:
+        role_val = getattr(m.role, "value", str(m.role))
+        content = getattr(m, "content", "")
+        normalized = " ".join(content.lower().split())
+        hasher.update(role_val.encode("utf-8"))
+        hasher.update(b":")
+        hasher.update(normalized.encode("utf-8"))
+        hasher.update(b"\n")
+    return hasher.hexdigest()[:16]
 
 
 def _scope_id(value: Optional[str]) -> str:

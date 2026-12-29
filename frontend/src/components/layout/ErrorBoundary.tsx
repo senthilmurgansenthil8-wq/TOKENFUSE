@@ -28,8 +28,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#000000] p-6 text-[#FFFFFF]">
-        <div className="w-full max-w-md rounded-2xl border border-[#FF2E88]/35 bg-[#111111] p-7 text-center shadow-2xl">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#FF2E88]/15 text-[#FF2E88]">
+        <div className="w-full max-w-md rounded-2xl border border-tf-secondary/35 bg-[#111111] p-7 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-tf-secondary/15 text-tf-secondary">
             <AlertTriangle className="h-6 w-6" />
           </div>
           <h1 className="text-lg font-bold">Something went wrong</h1>
@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#00A3FE] px-4 py-2 text-xs font-medium text-white transition hover:bg-[#7C3AED]"
+            className="tf-btn-primary mt-5 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-white"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Reload Dashboard

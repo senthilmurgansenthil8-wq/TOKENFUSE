@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -26,6 +27,8 @@ import { Badge } from '@/components/cards/Badge';
 import { CHART_COLORS, ChartFrame } from '@/components/charts/ChartFrame';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { DEMO_COMPARISON_SCENARIOS } from '@/services/comparisonMockData';
+import { fetchBackendComparison } from '@/services/telemetryService';
+import { useAppState } from '@/hooks/useAppState';
 import {
   evaluateComparison,
   formatImprovementBadge,
@@ -52,7 +55,7 @@ function ImprovementPill({ result }: { result: ImprovementResult }) {
     result.status === 'improved'
       ? 'bg-[#22C55E]/15 text-[#4ADE80] border-[#22C55E]/35'
       : result.status === 'regressed'
-        ? 'bg-[#FF2E88]/15 text-[#FF6EB0] border-[#FF2E88]/35'
+        ? 'bg-tf-secondary/15 text-tf-secondary-text border-tf-secondary/35'
         : 'bg-slate-800/80 text-[#A1A1AA] border-slate-700/60';
 
   const Icon =
@@ -105,9 +108,17 @@ const INITIAL_DRAFT: CustomDraft = {
 };
 
 export function ComparisonPage() {
+  const { useMockData } = useAppState();
   const [mode, setMode] = useState<'demo' | 'custom'>('demo');
   const [scenarioId, setScenarioId] = useState<string>(DEMO_COMPARISON_SCENARIOS[0].id);
   const [draft, setDraft] = useState<CustomDraft>(INITIAL_DRAFT);
+
+  const liveComparisonQuery = useQuery({
+    queryKey: ['telemetry', 'comparison', useMockData],
+    queryFn: fetchBackendComparison,
+    enabled: !useMockData,
+    staleTime: 15_000,
+  });
 
   const selectedScenario =
     DEMO_COMPARISON_SCENARIOS.find((s) => s.id === scenarioId) ?? DEMO_COMPARISON_SCENARIOS[0];
@@ -261,6 +272,32 @@ export function ComparisonPage() {
 
   return (
     <div className="space-y-6">
+      {/* Live recorded optimization comparison status (GET /api/v1/comparison) */}
+      {!useMockData && liveComparisonQuery.data && (
+        <div
+          className={cn(
+            'flex flex-wrap items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-xs',
+            liveComparisonQuery.data.has_real_data
+              ? 'border-[#22C55E]/35 bg-[#22C55E]/8 text-[#86EFAC]'
+              : 'border-tf-primary/30 bg-tf-primary/8 text-tf-text',
+          )}
+        >
+          <div className="flex items-start gap-2.5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-semibold">
+                {liveComparisonQuery.data.has_real_data
+                  ? `Real Optimization Data Recorded (${liveComparisonQuery.data.summary.total_runs} runs • ${liveComparisonQuery.data.summary.tokens_saved} tokens / ${liveComparisonQuery.data.summary.token_savings_pct}% saved)`
+                  : 'Live Optimization Comparison Pending — No Recorded Optimization Runs Yet'}
+              </p>
+              <p className="mt-0.5 opacity-85">{liveComparisonQuery.data.note}</p>
+            </div>
+          </div>
+          <Badge tone={liveComparisonQuery.data.has_real_data ? 'green' : 'cyan'} dot>
+            {liveComparisonQuery.data.has_real_data ? 'Live Data' : 'Pending'}
+          </Badge>
+        </div>
+      )}
       {/* Honesty Banner */}
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#F59E0B]/35 bg-[#F59E0B]/8 px-4 py-3 text-xs text-[#FCD34D]">
         <div className="flex items-start gap-2.5">
@@ -294,7 +331,7 @@ export function ComparisonPage() {
             className={cn(
               'rounded-lg px-3 py-1.5 text-xs font-medium transition',
               mode === 'demo'
-                ? 'bg-[#00A3FE]/25 text-[#FFFFFF] border border-[#00A3FE]/40'
+                ? 'bg-tf-primary/25 text-[#FFFFFF] border border-tf-primary/40'
                 : 'text-[#A1A1AA] hover:text-[#FFFFFF]',
             )}
           >
@@ -306,7 +343,7 @@ export function ComparisonPage() {
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
               mode === 'custom'
-                ? 'bg-[#00A3FE]/20 text-[#7DD3FC] border border-[#00A3FE]/40'
+                ? 'bg-tf-primary/20 text-tf-text border border-tf-primary/40'
                 : 'text-[#A1A1AA] hover:text-[#FFFFFF]',
             )}
           >
@@ -369,7 +406,7 @@ export function ComparisonPage() {
                   value={draft[key]}
                   onChange={(e) => updateDraftField(key, e.target.value)}
                   placeholder={placeholder}
-                  className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF] placeholder:text-slate-600 focus:border-[#00A3FE]/60"
+                  className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF] placeholder:text-slate-600 focus:border-tf-primary/60"
                 />
               </label>
             ))}
@@ -379,7 +416,7 @@ export function ComparisonPage() {
 
       {/* Savings & Protection Effectiveness Summary Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="tf-surface rounded-2xl border border-[#00A3FE]/25 p-5">
+        <div className="tf-surface rounded-2xl border border-tf-primary/25 p-5">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
             Token Savings
           </p>
@@ -403,7 +440,7 @@ export function ComparisonPage() {
           </div>
         </div>
 
-        <div className="tf-surface rounded-2xl border border-[#00A3FE]/25 p-5">
+        <div className="tf-surface rounded-2xl border border-tf-primary/25 p-5">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
             Latency Improvement
           </p>
@@ -587,7 +624,7 @@ export function ComparisonPage() {
       <SurfaceCard
         title="Benchmark Metadata & Methodology"
         subtitle="Auditability details ensuring fair, comparable Before vs After evaluation"
-        action={<ShieldCheck className="h-4 w-4 text-[#00A3FE]" />}
+        action={<ShieldCheck className="h-4 w-4 text-tf-primary" />}
       >
         <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-700/40 bg-[#0A0A0A] p-3.5">
@@ -619,7 +656,7 @@ export function ComparisonPage() {
         </div>
         {mode === 'demo' && (
           <p className="mt-3 flex items-center gap-2 text-[11px] text-[#A1A1AA]">
-            <Activity className="h-3.5 w-3.5 text-[#38BDF8]" />
+            <Activity className="h-3.5 w-3.5 text-tf-soft" />
             {selectedScenario.workloadDescription}
           </p>
         )}

@@ -36,6 +36,7 @@ import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { DataTableShell } from '@/components/tables/DataTableShell';
 import { useAppState } from '@/hooks/useAppState';
 import { useLoops } from '@/hooks/useTelemetry';
+import { updateLoopConfig } from '@/services/telemetryService';
 import {
   formatCompactNumber,
   formatCurrency,
@@ -59,6 +60,28 @@ export function LoopDetectionPage() {
   const [classFilter, setClassFilter] = useState<'all' | LoopClassification>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | LoopStatus>('all');
   const [selectedLoop, setSelectedLoop] = useState<LoopDetectionEvent | null>(null);
+  const [cfgThreshold, setCfgThreshold] = useState('3');
+  const [cfgWindow, setCfgWindow] = useState('300');
+  const [cfgFailThreshold, setCfgFailThreshold] = useState('3');
+  const [cfgMsg, setCfgMsg] = useState<string | null>(null);
+
+  const handleSaveLoopConfig = async () => {
+    setCfgMsg(null);
+    const t = Number(cfgThreshold);
+    const w = Number(cfgWindow);
+    const f = Number(cfgFailThreshold);
+    if (!Number.isInteger(t) || t < 2 || !Number.isInteger(w) || w < 1 || !Number.isInteger(f) || f < 2) {
+      setCfgMsg('Thresholds must be integers (threshold >= 2, window >= 1s, failure threshold >= 2).');
+      return;
+    }
+    try {
+      await updateLoopConfig({ threshold: t, window_seconds: w, failure_threshold: f });
+      setCfgMsg('Loop detection thresholds saved to backend SQLite.');
+      void refetch();
+    } catch (err) {
+      setCfgMsg(err instanceof Error ? err.message : 'Failed to save loop config.');
+    }
+  };
 
   const loopsData = data?.data;
 
@@ -101,7 +124,7 @@ export function LoopDetectionPage() {
         title={useMockData ? 'Unable to load loop telemetry' : 'Loop detection API unavailable'}
         message={
           error instanceof Error
-            ? `${error.message} Live loop prevention data requires GET /api/loops on the backend.`
+            ? `${error.message} Live loop detection history API is not yet exposed by the shared backend.`
             : 'Backend loop detection endpoint is currently unreachable.'
         }
         onRetry={() => void refetch()}
@@ -109,12 +132,48 @@ export function LoopDetectionPage() {
     );
   }
 
-  const confirmedCount = effectiveEvents.filter((e) => e.classification === 'confirmed_loop').length;
-  const suspectedCount = effectiveEvents.filter((e) => e.classification === 'suspected_pattern').length;
+  const confirmedCount = effectiveEvents.filter(
+    (e) => e.classification === 'confirmed_loop' || (e.classification as string) === 'confirmed',
+  ).length;
+  const suspectedCount = effectiveEvents.filter(
+    (e) => e.classification === 'suspected_pattern' || (e.classification as string) === 'suspected',
+  ).length;
   const activeCount = effectiveEvents.filter((e) => e.status === 'active').length;
 
   return (
     <div className="space-y-6">
+      {!useMockData && data?.meta.note && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#22C55E]/35 bg-[#22C55E]/8 px-4 py-3 text-xs text-[#86EFAC]">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-semibold">Loop Detection API Connected</p>
+              <p className="mt-0.5 text-[#BBF7D0]/85">{data.meta.note}</p>
+            </div>
+          </div>
+          <Badge tone="green" dot>Live</Badge>
+        </div>
+      )}
+      {!useMockData && (
+        <div className="tf-surface flex flex-wrap items-end gap-3 rounded-2xl p-4 text-xs">
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Repetition Threshold</span>
+            <input type="number" min={2} max={50} value={cfgThreshold} onChange={(e) => setCfgThreshold(e.target.value)} className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Window (sec)</span>
+            <input type="number" min={1} max={86400} value={cfgWindow} onChange={(e) => setCfgWindow(e.target.value)} className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Failure Threshold</span>
+            <input type="number" min={2} max={50} value={cfgFailThreshold} onChange={(e) => setCfgFailThreshold(e.target.value)} className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+          </label>
+          <button type="button" onClick={() => void handleSaveLoopConfig()} className="tf-btn-primary rounded-lg px-3.5 py-1.5 text-xs font-medium">
+            Save Thresholds
+          </button>
+          {cfgMsg && <span className="text-[11px] text-tf-text">{cfgMsg}</span>}
+        </div>
+      )}
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
@@ -149,10 +208,10 @@ export function LoopDetectionPage() {
 
       {/* Classification legend callout */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="flex items-start gap-3 rounded-2xl border border-[#FF2E88]/25 bg-[#FF2E88]/6 p-4">
-          <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-[#FF2E88]" />
+        <div className="flex items-start gap-3 rounded-2xl border border-tf-secondary/25 bg-tf-secondary/6 p-4">
+          <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-tf-secondary" />
           <div className="text-xs">
-            <h3 className="font-semibold text-[#FF6EB0]">Confirmed Loops</h3>
+            <h3 className="font-semibold text-tf-secondary-text">Confirmed Loops</h3>
             <p className="mt-1 text-[#A1A1AA]">
               High-confidence repetitive cycles where identical request signatures execute repeatedly
               inside a tight time window without progressing workflow state.
@@ -236,7 +295,7 @@ export function LoopDetectionPage() {
               type="button"
               onClick={() => void refetch()}
               disabled={isFetching}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-[#FFFFFF] hover:border-[#00A3FE]/50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-[#FFFFFF] hover:border-tf-primary/50 disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${isFetching ? 'animate-spin' : ''}`} />
               Refresh
@@ -307,7 +366,7 @@ export function LoopDetectionPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedLoop(ev)}
-                        className="rounded-lg border border-slate-700/70 bg-slate-800/60 px-2 py-1 text-[11px] text-[#FFFFFF] transition hover:border-[#00A3FE]/50"
+                        className="rounded-lg border border-slate-700/70 bg-slate-800/60 px-2 py-1 text-[11px] text-[#FFFFFF] transition hover:border-tf-primary/50"
                       >
                         Inspect
                       </button>
@@ -354,7 +413,7 @@ export function LoopDetectionPage() {
                   <LoopClassificationBadge classification={selectedLoop.classification} />
                   <SeverityBadge severity={selectedLoop.severity} />
                 </div>
-                <p className="mt-2 font-mono text-xs text-[#38BDF8]">
+                <p className="mt-2 font-mono text-xs text-tf-soft">
                   {selectedLoop.id} • {selectedLoop.signature}
                 </p>
               </div>
@@ -402,7 +461,7 @@ export function LoopDetectionPage() {
                     }}
                     className={`rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition ${
                       selectedLoop.status === st
-                        ? 'border-[#00A3FE] bg-[#00A3FE]/20 text-[#FFFFFF]'
+                        ? 'border-tf-primary bg-tf-primary/20 text-[#FFFFFF]'
                         : 'border-slate-700 bg-slate-800/60 text-[#A1A1AA] hover:text-[#FFFFFF]'
                     }`}
                   >

@@ -30,10 +30,9 @@ import { useAppState } from '@/hooks/useAppState';
 import { useTokenAnalytics } from '@/hooks/useTelemetry';
 import { exportToCsv, formatCompactNumber, formatLatency, formatPercent } from '@/utils/format';
 
-const PROVIDER_PALETTE = ['#00A3FE', '#00A3FE', '#22C55E', '#F59E0B', '#6366F1'];
-
 export function TokenAnalyticsPage() {
-  const { globalSearch, timeRange } = useAppState();
+  const { globalSearch, timeRange, themePalette } = useAppState();
+  const providerPalette = themePalette.chartSeries;
   const { data, isLoading, isError, error, refetch } = useTokenAnalytics();
   const [providerFilter, setProviderFilter] = useState('all');
 
@@ -140,8 +139,8 @@ export function TokenAnalyticsPage() {
         title="Token Consumption Timeline"
         subtitle={`Input vs output token throughput across the selected ${timeRange.toUpperCase()} range`}
         legend={[
-          { label: 'Input Tokens', color: CHART_COLORS.purple },
-          { label: 'Output Tokens', color: CHART_COLORS.cyan },
+          { label: 'Input Tokens', color: CHART_COLORS.blue },
+          { label: 'Output Tokens', color: CHART_COLORS.rose },
         ]}
       >
         <div className="h-[290px] w-full">
@@ -149,12 +148,12 @@ export function TokenAnalyticsPage() {
             <AreaChart data={series} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="taInput" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={CHART_COLORS.purple} stopOpacity={0.42} />
-                  <stop offset="95%" stopColor={CHART_COLORS.purple} stopOpacity={0.04} />
+                  <stop offset="5%" stopColor={CHART_COLORS.blue} stopOpacity={0.42} />
+                  <stop offset="95%" stopColor={CHART_COLORS.blue} stopOpacity={0.04} />
                 </linearGradient>
                 <linearGradient id="taOutput" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={CHART_COLORS.cyan} stopOpacity={0.42} />
-                  <stop offset="95%" stopColor={CHART_COLORS.cyan} stopOpacity={0.04} />
+                  <stop offset="5%" stopColor={CHART_COLORS.rose} stopOpacity={0.42} />
+                  <stop offset="95%" stopColor={CHART_COLORS.rose} stopOpacity={0.04} />
                 </linearGradient>
               </defs>
               <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
@@ -181,7 +180,7 @@ export function TokenAnalyticsPage() {
                 dataKey="inputTokens"
                 name="Input Tokens"
                 stackId="1"
-                stroke={CHART_COLORS.purple}
+                stroke={CHART_COLORS.blue}
                 strokeWidth={2}
                 fill="url(#taInput)"
               />
@@ -190,7 +189,7 @@ export function TokenAnalyticsPage() {
                 dataKey="outputTokens"
                 name="Output Tokens"
                 stackId="1"
-                stroke={CHART_COLORS.cyan}
+                stroke={CHART_COLORS.rose}
                 strokeWidth={2}
                 fill="url(#taOutput)"
               />
@@ -263,7 +262,7 @@ export function TokenAnalyticsPage() {
                     strokeWidth={2}
                   >
                     {byProvider.map((p, i) => (
-                      <Cell key={p.provider} fill={PROVIDER_PALETTE[i % PROVIDER_PALETTE.length]} />
+                      <Cell key={p.provider} fill={providerPalette[i % providerPalette.length]} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -282,7 +281,7 @@ export function TokenAnalyticsPage() {
                     <span className="flex items-center gap-2 font-medium text-[#FFFFFF]">
                       <span
                         className="h-2.5 w-2.5 rounded-sm"
-                        style={{ backgroundColor: PROVIDER_PALETTE[i % PROVIDER_PALETTE.length] }}
+                        style={{ backgroundColor: providerPalette[i % providerPalette.length] }}
                       />
                       {p.provider}
                     </span>
@@ -295,7 +294,7 @@ export function TokenAnalyticsPage() {
                       className="h-full rounded-full"
                       style={{
                         width: `${Math.min(100, p.sharePercent)}%`,
-                        backgroundColor: PROVIDER_PALETTE[i % PROVIDER_PALETTE.length],
+                        backgroundColor: providerPalette[i % providerPalette.length],
                       }}
                     />
                   </div>
@@ -332,7 +331,7 @@ export function TokenAnalyticsPage() {
               type="button"
               onClick={handleExport}
               disabled={filteredModels.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#00A3FE]/40 bg-[#00A3FE]/15 px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition hover:bg-[#00A3FE]/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-tf-primary/40 bg-tf-primary/15 px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition hover:bg-tf-primary/25 disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
@@ -378,7 +377,7 @@ export function TokenAnalyticsPage() {
                   <td className="px-5 py-3 text-right font-mono font-semibold text-[#FFFFFF] tabular-nums">
                     {formatCompactNumber(m.totalTokens)}
                   </td>
-                  <td className="px-5 py-3 text-right font-mono text-[#00A3FE] tabular-nums">
+                  <td className="px-5 py-3 text-right font-mono text-tf-primary tabular-nums">
                     {formatPercent(m.sharePercent)}
                   </td>
                   <td className="px-5 py-3 text-right font-mono text-[#A1A1AA] tabular-nums">

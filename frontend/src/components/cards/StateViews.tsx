@@ -70,7 +70,7 @@ export function EmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#0A0A0A]/80 px-6 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-white/[0.025] px-6 py-12 text-center backdrop-blur-md">
       <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#171717] text-[#A1A1AA]">
         {icon ?? <Inbox className="h-5 w-5" />}
       </div>
@@ -93,9 +93,9 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center rounded-2xl border border-[#FF2E88]/35 bg-[#FF2E88]/8 px-6 py-10 text-center"
+      className="flex flex-col items-center justify-center rounded-2xl border border-tf-secondary/35 bg-tf-secondary/8 px-6 py-10 text-center"
     >
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#FF2E88]/15 text-[#FF2E88]">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-tf-secondary/15 text-tf-secondary">
         <AlertTriangle className="h-5 w-5" />
       </div>
       <h3 className="text-sm font-semibold text-white">{title}</h3>

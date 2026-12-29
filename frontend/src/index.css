@@ -1,52 +1,106 @@
 @import "tailwindcss";
 
-@theme {
-  --color-bg-main: #000000;
-  --color-bg-sidebar: #0a0a0a;
-  --color-bg-card: #111111;
-  --color-bg-card-hover: #171717;
+@theme inline {
+  --color-bg-main: #030612;
+  --color-bg-sidebar: #060a17;
+  --color-bg-card: #0c1224;
+  --color-bg-card-hover: #131c36;
+  --color-tf-primary: var(--tf-accent-primary);
+  --color-tf-secondary: var(--tf-accent-secondary);
+  --color-tf-soft: var(--tf-accent-soft);
+  --color-tf-text: var(--tf-accent-text);
+  --color-tf-secondary-text: var(--tf-secondary-text);
+  --color-tf-dark: var(--tf-accent-dark);
   --color-accent-blue: #00a3fe;
   --color-accent-rose: #ff2e88;
-  --color-accent-purple: #00a3fe;
-  --color-accent-cyan: #00a3fe;
   --color-status-success: #22c55e;
   --color-status-warning: #f59e0b;
   --color-status-danger: #ff2e88;
   --color-text-primary: #ffffff;
   --color-text-secondary: #a1a1aa;
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-border-glow: rgba(0, 163, 254, 0.4);
+  --color-border-subtle: rgba(255, 255, 255, 0.09);
+  --color-border-glow: var(--tf-border-hover);
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-:root {
-  --tf-bg-main: #000000;
-  --tf-bg-sidebar: #0a0a0a;
-  --tf-bg-card: #111111;
-  --tf-bg-card-elevated: #171717;
+/* Theme 2 (Default): Dual Blue/Rose */
+:root,
+:root[data-theme="dual"] {
+  --tf-bg-main: #030510;
+  --tf-bg-deep-1: #04091b;
+  --tf-bg-deep-2: #0d0618;
+  --tf-bg-sidebar: rgba(6, 9, 22, 0.72);
+  --tf-bg-card: rgba(11, 16, 32, 0.62);
+  --tf-bg-card-end: rgba(7, 10, 22, 0.74);
+  --tf-bg-card-elevated: rgba(16, 23, 44, 0.78);
   --tf-accent-primary: #00a3fe;
   --tf-accent-secondary: #ff2e88;
-  --tf-accent-glow: rgba(0, 163, 254, 0.24);
-  --tf-rose-glow: rgba(255, 46, 136, 0.2);
-  --tf-border: rgba(255, 255, 255, 0.08);
-  --tf-border-hover: rgba(0, 163, 254, 0.45);
+  --tf-accent-soft: #5cc4ff;
+  --tf-accent-text: #7dd3fc;
+  --tf-secondary-text: #ff7ab8;
+  --tf-accent-dark: #0082d9;
+  --tf-primary-rgb: 0, 163, 254;
+  --tf-secondary-rgb: 255, 46, 136;
+  --tf-accent-glow: rgba(0, 163, 254, 0.34);
+  --tf-secondary-glow: rgba(255, 46, 136, 0.28);
+  --tf-bg-ambient-1: rgba(0, 163, 254, 0.2);
+  --tf-bg-ambient-2: rgba(255, 46, 136, 0.16);
+  --tf-bg-ambient-3: rgba(0, 110, 220, 0.1);
+  --tf-border: rgba(255, 255, 255, 0.1);
+  --tf-border-hover: rgba(0, 163, 254, 0.5);
   color-scheme: dark;
 }
 
-:root[data-accent="emerald"] {
-  --tf-accent-primary: #ff2e88;
-  --tf-accent-secondary: #00a3fe;
-  --tf-accent-glow: rgba(255, 46, 136, 0.26);
-  --tf-border-hover: rgba(255, 46, 136, 0.45);
+/* Theme 1: Neon Blue */
+:root[data-theme="neon-blue"] {
+  --tf-bg-main: #020612;
+  --tf-bg-deep-1: #041028;
+  --tf-bg-deep-2: #02091d;
+  --tf-bg-sidebar: rgba(4, 10, 26, 0.74);
+  --tf-bg-card: rgba(8, 18, 38, 0.62);
+  --tf-bg-card-end: rgba(5, 11, 25, 0.76);
+  --tf-bg-card-elevated: rgba(12, 26, 54, 0.78);
+  --tf-accent-primary: #00a3fe;
+  --tf-accent-secondary: #007bff;
+  --tf-accent-soft: #5cc4ff;
+  --tf-accent-text: #7dd3fc;
+  --tf-secondary-text: #60a5fa;
+  --tf-accent-dark: #0066cc;
+  --tf-primary-rgb: 0, 163, 254;
+  --tf-secondary-rgb: 0, 123, 255;
+  --tf-accent-glow: rgba(0, 163, 254, 0.36);
+  --tf-secondary-glow: rgba(0, 123, 255, 0.3);
+  --tf-bg-ambient-1: rgba(0, 163, 254, 0.22);
+  --tf-bg-ambient-2: rgba(0, 123, 255, 0.16);
+  --tf-bg-ambient-3: rgba(56, 189, 248, 0.11);
+  --tf-border-hover: rgba(0, 163, 254, 0.56);
 }
 
-:root[data-accent="cyan"] {
-  --tf-accent-primary: #00a3fe;
-  --tf-accent-secondary: #ff2e88;
-  --tf-accent-glow: rgba(0, 163, 254, 0.22);
-  --tf-border-hover: rgba(0, 163, 254, 0.42);
+/* Theme 3: Neon Rose */
+:root[data-theme="neon-rose"] {
+  --tf-bg-main: #0a030b;
+  --tf-bg-deep-1: #1c0519;
+  --tf-bg-deep-2: #0d0312;
+  --tf-bg-sidebar: rgba(16, 6, 19, 0.74);
+  --tf-bg-card: rgba(24, 10, 28, 0.62);
+  --tf-bg-card-end: rgba(13, 6, 17, 0.76);
+  --tf-bg-card-elevated: rgba(34, 14, 38, 0.78);
+  --tf-accent-primary: #ff2e88;
+  --tf-accent-secondary: #ff5ca8;
+  --tf-accent-soft: #ff70b3;
+  --tf-accent-text: #ffa3ce;
+  --tf-secondary-text: #ffb3d6;
+  --tf-accent-dark: #d61f69;
+  --tf-primary-rgb: 255, 46, 136;
+  --tf-secondary-rgb: 255, 92, 168;
+  --tf-accent-glow: rgba(255, 46, 136, 0.36);
+  --tf-secondary-glow: rgba(255, 92, 168, 0.28);
+  --tf-bg-ambient-1: rgba(255, 46, 136, 0.21);
+  --tf-bg-ambient-2: rgba(255, 92, 168, 0.15);
+  --tf-bg-ambient-3: rgba(190, 24, 93, 0.12);
+  --tf-border-hover: rgba(255, 46, 136, 0.56);
 }
 
 :root[data-density="compact"] .tf-card-pad {
@@ -57,32 +111,18 @@
   padding: 1.25rem;
 }
 
-@keyframes tf-ambient-drift {
-  0%,
-  100% {
-    background-position: 0% 0%, 100% 0%;
-  }
-  50% {
-    background-position: 6% 4%, 94% 6%;
-  }
-}
-
 @layer base {
   html,
   body,
   #root {
     min-height: 100%;
-    background-color: #000000;
+    background-color: var(--tf-bg-main);
     color: #ffffff;
     font-family: var(--font-sans);
   }
 
   body {
-    background-image:
-      radial-gradient(ellipse 55% 38% at 10% 0%, rgba(0, 163, 254, 0.11), transparent 62%),
-      radial-gradient(ellipse 48% 36% at 92% 4%, rgba(255, 46, 136, 0.09), transparent 62%);
-    background-attachment: fixed;
-    animation: tf-ambient-drift 18s ease-in-out infinite;
+    overflow-x: hidden;
   }
 
   * {
@@ -102,57 +142,636 @@
   select:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
-    box-shadow: 0 0 0 2px rgba(0, 163, 254, 0.65);
+    box-shadow: 0 0 0 2px rgba(var(--tf-primary-rgb), 0.72), 0 0 18px -4px rgba(var(--tf-primary-rgb), 0.45);
   }
 }
 
-/* Glass-tech surface panels */
+/* =====================================================================
+ * 7-Layer 3D Virtual Holographic AI Universe Stage (behind all content)
+ * ===================================================================== */
+.tf-holo-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.tf-holo-base {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 95% 65% at 50% -12%, var(--tf-bg-deep-1), transparent 66%),
+    radial-gradient(ellipse 85% 58% at 88% 112%, var(--tf-bg-deep-2), transparent 66%),
+    linear-gradient(155deg, var(--tf-bg-deep-1) 0%, var(--tf-bg-main) 50%, var(--tf-bg-deep-2) 100%);
+  transition: background 320ms ease;
+}
+
+/* Soft glowing virtual horizon line tying space to the 3D floor grid */
+.tf-uni-horizon {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: 28%;
+  height: 180px;
+  background: radial-gradient(
+    ellipse 55% 60% at 50% 60%,
+    rgba(var(--tf-primary-rgb), 0.16) 0%,
+    rgba(var(--tf-secondary-rgb), 0.08) 38%,
+    transparent 74%
+  );
+  filter: blur(28px);
+}
+
+@keyframes tf-orb-float-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(5vw, 4vh, 0) scale(1.08); }
+}
+
+@keyframes tf-orb-float-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-5vw, -3vh, 0) scale(1.1); }
+}
+
+@keyframes tf-orb-float-c {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.55; }
+  50% { transform: translate3d(3vw, -5vh, 0) scale(1.16); opacity: 0.85; }
+}
+
+.tf-holo-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform;
+}
+
+.tf-holo-orb-1 {
+  top: -16%;
+  left: -8%;
+  width: 52vw;
+  height: 52vw;
+  max-width: 740px;
+  max-height: 740px;
+  background: radial-gradient(circle, var(--tf-bg-ambient-1) 0%, transparent 68%);
+  animation: tf-orb-float-a 22s ease-in-out infinite;
+}
+
+.tf-holo-orb-2 {
+  right: -10%;
+  top: 8%;
+  width: 48vw;
+  height: 48vw;
+  max-width: 700px;
+  max-height: 700px;
+  background: radial-gradient(circle, var(--tf-bg-ambient-2) 0%, transparent 68%);
+  animation: tf-orb-float-b 26s ease-in-out infinite;
+}
+
+.tf-holo-orb-3 {
+  bottom: -18%;
+  left: 28%;
+  width: 48vw;
+  height: 48vw;
+  max-width: 680px;
+  max-height: 680px;
+  background: radial-gradient(circle, var(--tf-bg-ambient-3) 0%, transparent 70%);
+  animation: tf-orb-float-c 20s ease-in-out infinite;
+}
+
+/* Subtle vertical volumetric light beams */
+@keyframes tf-beam-sway {
+  0%, 100% { opacity: 0.28; transform: translateX(0) skewX(-12deg); }
+  50% { opacity: 0.55; transform: translateX(3vw) skewX(-10deg); }
+}
+
+.tf-uni-beam {
+  position: absolute;
+  top: -10%;
+  width: 22vw;
+  max-width: 320px;
+  height: 92vh;
+  filter: blur(26px);
+  will-change: transform, opacity;
+}
+
+.tf-uni-beam-1 {
+  left: 16%;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--tf-primary-rgb), 0.14) 0%,
+    rgba(var(--tf-primary-rgb), 0.04) 55%,
+    transparent 100%
+  );
+  animation: tf-beam-sway 18s ease-in-out infinite;
+}
+
+.tf-uni-beam-2 {
+  right: 14%;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--tf-secondary-rgb), 0.12) 0%,
+    rgba(var(--tf-secondary-rgb), 0.035) 55%,
+    transparent 100%
+  );
+  animation: tf-beam-sway 22s ease-in-out 5s infinite reverse;
+}
+
+/* Layer 3: True CSS 3D Perspective Cyber Floor Grid */
+@keyframes tf-grid-scroll {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 0 58px, 0 0; }
+}
+
+.tf-uni-grid-stage {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6%;
+  height: 52vh;
+  perspective: 760px;
+  perspective-origin: 50% 10%;
+  overflow: hidden;
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.65) 55%, transparent 98%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.65) 55%, transparent 98%);
+}
+
+.tf-uni-grid-plane {
+  position: absolute;
+  inset: -40% -50% -10% -50%;
+  transform: rotateX(74deg);
+  transform-origin: 50% 65%;
+  background-image:
+    linear-gradient(to bottom, rgba(var(--tf-primary-rgb), 0.28) 1px, transparent 1px),
+    linear-gradient(to right, rgba(var(--tf-primary-rgb), 0.22) 1px, transparent 1px);
+  background-size: 58px 58px;
+  animation: tf-grid-scroll 9s linear infinite;
+  opacity: 0.42;
+  will-change: background-position;
+}
+
+/* Layer 4: Animated SVG Neural Network */
+@keyframes tf-neural-flow {
+  0% { stroke-dashoffset: 240; opacity: 0; }
+  18% { opacity: 0.85; }
+  80% { opacity: 0.7; }
+  100% { stroke-dashoffset: -120; opacity: 0; }
+}
+
+@keyframes tf-node-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.14; }
+  50% { transform: scale(1.75); opacity: 0.42; }
+}
+
+.tf-uni-neural {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.72;
+  mask-image: radial-gradient(ellipse 92% 76% at 50% 38%, #000 35%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 92% 76% at 50% 38%, #000 35%, transparent 96%);
+}
+
+.tf-neural-pulse-line {
+  stroke-dasharray: 28 212;
+  animation: tf-neural-flow linear infinite;
+}
+
+.tf-neural-node-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tf-node-pulse 4.8s ease-in-out infinite;
+}
+
+/* Layer 5A: 3D Concentric Rotating Holographic Rings */
+@keyframes tf-ring-spin-cw {
+  0% { transform: rotateZ(0deg); }
+  100% { transform: rotateZ(360deg); }
+}
+
+@keyframes tf-ring-spin-ccw {
+  0% { transform: rotateZ(360deg); }
+  100% { transform: rotateZ(0deg); }
+}
+
+@keyframes tf-rings-tilt-breathe {
+  0%, 100% { transform: rotateX(68deg) rotateY(-12deg) translateZ(0); }
+  50% { transform: rotateX(64deg) rotateY(-8deg) translateZ(12px); }
+}
+
+.tf-uni-rings-anchor {
+  position: absolute;
+  right: -120px;
+  top: 4%;
+  width: 620px;
+  height: 620px;
+  perspective: 1100px;
+  opacity: 0.6;
+}
+
+.tf-uni-rings-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: tf-rings-tilt-breathe 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.tf-holo-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  translate: -50% -50%;
+  will-change: transform;
+}
+
+.tf-holo-ring-outer {
+  width: 580px;
+  height: 580px;
+  border: 1.5px dashed rgba(var(--tf-primary-rgb), 0.45);
+  box-shadow:
+    0 0 28px -8px rgba(var(--tf-primary-rgb), 0.35),
+    inset 0 0 24px -10px rgba(var(--tf-primary-rgb), 0.25);
+  animation: tf-ring-spin-cw 48s linear infinite;
+}
+
+.tf-holo-ring-mid {
+  width: 440px;
+  height: 440px;
+  border: 2px solid transparent;
+  background:
+    conic-gradient(
+      from 0deg,
+      rgba(var(--tf-secondary-rgb), 0.72),
+      transparent 28%,
+      rgba(var(--tf-primary-rgb), 0.75) 55%,
+      transparent 82%,
+      rgba(var(--tf-secondary-rgb), 0.72)
+    )
+    border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  -webkit-mask-composite: xor;
+  animation: tf-ring-spin-ccw 32s linear infinite;
+}
+
+.tf-holo-ring-inner {
+  width: 300px;
+  height: 300px;
+  border: 1px solid rgba(var(--tf-secondary-rgb), 0.52);
+  box-shadow:
+    0 0 22px -6px rgba(var(--tf-secondary-rgb), 0.42),
+    inset 0 0 18px -6px rgba(var(--tf-primary-rgb), 0.28);
+  animation: tf-ring-spin-cw 24s linear infinite;
+}
+
+.tf-holo-ring-core {
+  width: 150px;
+  height: 150px;
+  background: radial-gradient(
+    circle,
+    rgba(var(--tf-primary-rgb), 0.28) 0%,
+    rgba(var(--tf-secondary-rgb), 0.1) 48%,
+    transparent 72%
+  );
+  border: 1px dotted rgba(var(--tf-primary-rgb), 0.55);
+  animation: tf-ring-spin-ccw 16s linear infinite;
+}
+
+/* Layer 5B: Floating holographic geometric wireframe objects */
+@keyframes tf-geo-drift-a {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(14px, -22px, 0) rotate(18deg); }
+}
+
+@keyframes tf-geo-drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(-16px, -18px, 0) rotate(-24deg); }
+}
+
+.tf-geo-float {
+  position: absolute;
+  filter: drop-shadow(0 0 10px rgba(var(--tf-primary-rgb), 0.35));
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.tf-geo-hex {
+  left: 6%;
+  bottom: 18%;
+  width: 150px;
+  height: 150px;
+  animation: tf-geo-drift-a 24s ease-in-out infinite;
+}
+
+.tf-geo-diamond {
+  left: 44%;
+  top: 12%;
+  width: 96px;
+  height: 96px;
+  animation: tf-geo-drift-b 20s ease-in-out 2s infinite;
+}
+
+/* Layer 5C: Layered Animated Energy Wave Ribbons */
+@keyframes tf-wave-drift {
+  0%, 100% { transform: translateX(0) scaleY(1); }
+  50% { transform: translateX(-2.5%) scaleY(1.08); }
+}
+
+.tf-uni-waves {
+  position: absolute;
+  left: -3%;
+  right: -3%;
+  bottom: 0;
+  width: 106%;
+  height: 220px;
+  opacity: 0.72;
+}
+
+.tf-wave-path {
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.tf-wave-slow { animation: tf-wave-drift 18s ease-in-out infinite; }
+.tf-wave-mid { animation: tf-wave-drift 13s ease-in-out infinite reverse; }
+.tf-wave-fast { animation: tf-wave-drift 10s ease-in-out 1.5s infinite; }
+
+/* Layer 6: Subtle diagonal holographic light streaks */
+@keyframes tf-streak-sweep {
+  0% { transform: translate3d(-120%, -15%, 0) rotate(-18deg); opacity: 0; }
+  20% { opacity: 0.48; }
+  80% { opacity: 0.28; }
+  100% { transform: translate3d(160%, 25%, 0) rotate(-18deg); opacity: 0; }
+}
+
+.tf-holo-streak {
+  position: absolute;
+  height: 1.5px;
+  width: 55vw;
+  min-width: 320px;
+  border-radius: 9999px;
+  filter: blur(0.6px);
+  will-change: transform, opacity;
+}
+
+.tf-holo-streak-1 {
+  top: 22%;
+  left: 0;
+  background: linear-gradient(90deg, transparent, rgba(var(--tf-primary-rgb), 0.75), transparent);
+  box-shadow: 0 0 18px 2px rgba(var(--tf-primary-rgb), 0.28);
+  animation: tf-streak-sweep 16s ease-in-out infinite;
+}
+
+.tf-holo-streak-2 {
+  top: 66%;
+  left: 0;
+  background: linear-gradient(90deg, transparent, rgba(var(--tf-secondary-rgb), 0.7), transparent);
+  box-shadow: 0 0 18px 2px rgba(var(--tf-secondary-rgb), 0.24);
+  animation: tf-streak-sweep 22s ease-in-out 7s infinite;
+}
+
+/* Depth-stratified floating particles */
+@keyframes tf-particle-drift {
+  0% { transform: translate3d(0, 0, 0); opacity: 0.14; }
+  50% { transform: translate3d(16px, -28px, 0); opacity: 0.72; }
+  100% { transform: translate3d(-10px, -54px, 0); opacity: 0.12; }
+}
+
+.tf-holo-particles {
+  position: absolute;
+  inset: 0;
+}
+
+.tf-particle {
+  position: absolute;
+  border-radius: 9999px;
+  animation: tf-particle-drift linear infinite;
+  will-change: transform, opacity;
+}
+
+.tf-particle-far {
+  opacity: 0.25;
+  box-shadow: 0 0 5px 0.5px currentColor;
+}
+
+.tf-particle-mid {
+  opacity: 0.48;
+  box-shadow: 0 0 9px 1px currentColor;
+}
+
+.tf-particle-near {
+  opacity: 0.65;
+  filter: blur(0.4px);
+  box-shadow: 0 0 14px 2px currentColor;
+}
+
+/* Lightweight mobile optimization */
+@media (max-width: 640px) {
+  .tf-uni-rings-anchor {
+    right: -210px;
+    top: -40px;
+    transform: scale(0.58);
+    opacity: 0.42;
+  }
+
+  .tf-uni-grid-plane {
+    opacity: 0.28;
+  }
+
+  .tf-uni-neural {
+    opacity: 0.42;
+  }
+
+  .tf-particle-near {
+    display: none;
+  }
+
+  .tf-uni-beam {
+    display: none;
+  }
+}
+
+/* =====================================================================
+ * Floating Glassmorphism Surfaces & Holographic Cards
+ * ===================================================================== */
 .tf-surface {
-  background: linear-gradient(180deg, rgba(17, 17, 17, 0.96) 0%, rgba(10, 10, 10, 0.98) 100%);
-  border: 1px solid var(--tf-border);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease, background-color 180ms ease;
+  background: linear-gradient(155deg, var(--tf-bg-card) 0%, var(--tf-bg-card-end) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 28px -20px rgba(var(--tf-primary-rgb), 0.35),
+    0 14px 36px -18px rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms ease,
+    background 220ms ease;
 }
 
 .tf-surface-interactive:hover {
+  transform: translateY(-2px);
   border-color: var(--tf-border-hover);
   box-shadow:
-    0 0 0 1px rgba(0, 163, 254, 0.1),
-    0 12px 32px -12px rgba(0, 0, 0, 0.85),
-    0 0 26px -12px var(--tf-accent-glow);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 36px -18px rgba(var(--tf-primary-rgb), 0.45),
+    0 18px 42px -18px rgba(0, 0, 0, 0.9),
+    0 0 30px -12px var(--tf-accent-glow);
+}
+
+/* Subtle sci-fi HUD corner brackets */
+.tf-hud-corners::before,
+.tf-hud-corners::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  border-color: rgba(var(--tf-primary-rgb), 0.55);
+  transition: border-color 200ms ease, opacity 200ms ease;
+  opacity: 0.65;
+}
+
+.tf-hud-corners::before {
+  top: 0;
+  left: 0;
+  border-top: 2px solid rgba(var(--tf-primary-rgb), 0.6);
+  border-left: 2px solid rgba(var(--tf-primary-rgb), 0.6);
+  border-top-left-radius: 1rem;
+}
+
+.tf-hud-corners::after {
+  bottom: 0;
+  right: 0;
+  border-bottom: 2px solid rgba(var(--tf-secondary-rgb), 0.5);
+  border-right: 2px solid rgba(var(--tf-secondary-rgb), 0.5);
+  border-bottom-right-radius: 1rem;
+}
+
+.tf-hud-corners:hover::before,
+.tf-hud-corners:hover::after {
+  opacity: 1;
 }
 
 .tf-accent-line {
-  background: linear-gradient(90deg, #00a3fe 0%, #ff2e88 100%);
+  background: linear-gradient(90deg, var(--tf-accent-primary) 0%, var(--tf-accent-secondary) 100%);
+  box-shadow: 0 0 14px -2px var(--tf-accent-glow);
+}
+
+.tf-sidebar-glass {
+  background: linear-gradient(180deg, var(--tf-bg-sidebar) 0%, rgba(3, 5, 14, 0.84) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border-right: 1px solid rgba(var(--tf-primary-rgb), 0.16);
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.04),
+    12px 0 40px -24px rgba(0, 0, 0, 0.9);
+}
+
+.tf-navbar-glass {
+  background: linear-gradient(180deg, rgba(6, 9, 22, 0.72) 0%, rgba(4, 6, 16, 0.58) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border-bottom: 1px solid rgba(var(--tf-primary-rgb), 0.16);
+  box-shadow: 0 8px 30px -20px rgba(0, 0, 0, 0.9);
+}
+
+.tf-brand-mark {
+  background: linear-gradient(135deg, var(--tf-accent-primary) 0%, var(--tf-accent-secondary) 100%);
+  box-shadow:
+    0 0 24px -4px var(--tf-accent-glow),
+    0 0 12px -4px var(--tf-secondary-glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
 }
 
 .tf-btn-primary {
-  background: linear-gradient(90deg, #00a3fe 0%, #0082d9 100%);
+  background: linear-gradient(90deg, var(--tf-accent-primary) 0%, var(--tf-accent-dark) 100%);
   color: #ffffff;
-  box-shadow: 0 0 20px -8px rgba(0, 163, 254, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 0 24px -8px rgba(var(--tf-primary-rgb), 0.85);
   transition: filter 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
 .tf-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-  box-shadow: 0 0 26px -6px rgba(0, 163, 254, 0.88);
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 30px -6px rgba(var(--tf-primary-rgb), 0.95);
+}
+
+.tf-btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.tf-btn-gradient {
+  background: linear-gradient(90deg, var(--tf-accent-primary) 0%, var(--tf-accent-secondary) 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 26px -8px rgba(var(--tf-primary-rgb), 0.78);
+  transition: filter 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.tf-btn-gradient:hover:not(:disabled) {
+  filter: brightness(1.09);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 0 32px -6px rgba(var(--tf-secondary-rgb), 0.8);
 }
 
 .tf-btn-rose {
-  background: rgba(255, 46, 136, 0.12);
-  border: 1px solid rgba(255, 46, 136, 0.38);
-  color: #ff6eb0;
+  background: rgba(var(--tf-secondary-rgb), 0.12);
+  border: 1px solid rgba(var(--tf-secondary-rgb), 0.42);
+  color: var(--tf-secondary-text);
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .tf-btn-rose:hover:not(:disabled) {
-  background: rgba(255, 46, 136, 0.22);
+  background: rgba(var(--tf-secondary-rgb), 0.24);
+}
+
+.tf-nav-active {
+  border-color: rgba(var(--tf-primary-rgb), 0.48);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--tf-primary-rgb), 0.22) 0%,
+    rgba(var(--tf-secondary-rgb), 0.1) 65%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 24px -10px rgba(var(--tf-primary-rgb), 0.9);
+}
+
+.tf-nav-indicator {
+  background: linear-gradient(180deg, var(--tf-accent-primary) 0%, var(--tf-accent-secondary) 100%);
+  box-shadow: 0 0 12px 1px var(--tf-accent-glow);
+}
+
+.tf-chart-glow svg {
+  filter: drop-shadow(0 0 6px rgba(var(--tf-primary-rgb), 0.22));
 }
 
 .tf-grid-bg {
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(var(--tf-primary-rgb), 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--tf-primary-rgb), 0.05) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
@@ -160,39 +779,61 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes tf-pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+.tf-live-dot {
+  animation: tf-pulse-dot 2s ease-in-out infinite;
+}
+
+@keyframes tf-typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+
+.tf-typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--tf-accent-primary);
+  box-shadow: 0 0 8px var(--tf-accent-glow);
+  animation: tf-typing-bounce 1.2s ease-in-out infinite;
+}
+
+.tf-typing-dot:nth-child(2) {
+  animation-delay: 0.16s;
+  background: var(--tf-accent-secondary);
+}
+
+.tf-typing-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
 @keyframes tf-shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 
 .tf-skeleton {
   background: linear-gradient(
     90deg,
-    rgba(23, 23, 23, 0.85) 25%,
-    rgba(39, 39, 42, 0.8) 50%,
-    rgba(23, 23, 23, 0.85) 75%
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(var(--tf-primary-rgb), 0.16) 50%,
+    rgba(255, 255, 255, 0.04) 75%
   );
   background-size: 200% 100%;
   animation: tf-shimmer 1.6s ease-in-out infinite;
 }
 
 @keyframes tf-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .tf-fade-in {
-  animation: tf-fade-in 240ms ease-out both;
+  animation: tf-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Custom dark scrollbar */
@@ -202,16 +843,31 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #000000;
+  background: rgba(3, 5, 14, 0.65);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.25);
+  background: rgba(var(--tf-primary-rgb), 0.34);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 163, 254, 0.55);
+  background: rgba(var(--tf-primary-rgb), 0.72);
+}
+
+/* Hide native browser search clear button so custom React X button renders alone */
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* Range input accent follows active theme */
+input[type="range"] {
+  accent-color: var(--tf-accent-primary);
 }
 
 /* Recharts tooltip reset */
@@ -219,4 +875,31 @@
   background: transparent !important;
   border: none !important;
   padding: 0 !important;
+}
+
+/* Respect accessibility motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .tf-holo-orb,
+  .tf-uni-beam,
+  .tf-uni-grid-plane,
+  .tf-neural-pulse-line,
+  .tf-neural-node-halo,
+  .tf-uni-rings-3d,
+  .tf-holo-ring,
+  .tf-geo-float,
+  .tf-wave-path,
+  .tf-holo-streak,
+  .tf-particle,
+  .tf-live-dot,
+  .tf-typing-dot,
+  .tf-skeleton,
+  .tf-fade-in {
+    animation: none !important;
+  }
+
+  .tf-surface-interactive:hover,
+  .tf-btn-primary:hover:not(:disabled),
+  .tf-btn-gradient:hover:not(:disabled) {
+    transform: none !important;
+  }
 }

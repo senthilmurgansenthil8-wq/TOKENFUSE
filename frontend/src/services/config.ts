@@ -13,19 +13,33 @@ export const API_ENDPOINTS = {
   health: '/health',
   chat: '/api/v1/chat',
   chatCompletions: '/api/v1/chat',
+  models: '/api/v1/models',
   usage: '/api/v1/usage',
   usageSummary: '/api/v1/usage/summary',
   usageProviders: '/api/v1/usage/providers',
+  analyticsTokens: '/api/v1/analytics/tokens',
+  analyticsCosts: '/api/v1/analytics/costs',
+  analyticsPricing: '/api/v1/analytics/pricing',
   budget: '/api/v1/budget',
+  budgetConfig: '/api/v1/budget/config',
+  budgetHistory: '/api/v1/budget/history',
+  loops: '/api/v1/loops',
+  loopsConfig: '/api/v1/loops/config',
+  protection: '/api/v1/protection',
+  protectionConfig: '/api/v1/protection/config',
+  protectionResetBreaker: '/api/v1/protection/reset-breaker',
+  alerts: '/api/v1/alerts',
+  alertsMarkAllRead: '/api/v1/alerts/mark-all-read',
+  comparison: '/api/v1/comparison',
 } as const;
 
 /**
- * Features whose dedicated HTTP endpoints are not yet exposed by the shared backend.
+ * Notes for backend capabilities and compatibility.
  */
 export const PLANNED_BACKEND_FEATURES = {
-  runtimeProtection: 'Runtime Protection HTTP API (engine exists internally; read API pending)',
-  comparisonBenchmark: 'Before vs After benchmark comparison API (pending backend implementation)',
-  loopsApi: 'Loop Detection HTTP history API (engine exists internally; read API pending)',
-  alertsApi: 'System Alerts HTTP API (pending backend implementation)',
+  runtimeProtection: 'Runtime Protection API live at GET /api/v1/protection & POST /api/v1/protection/config',
+  comparisonBenchmark: 'Comparison API live at GET /api/v1/comparison (returns recorded optimization runs only)',
+  loopsApi: 'Loop Detection API live at GET /api/v1/loops & POST /api/v1/loops/config',
+  alertsApi: 'System Alerts API live at GET /api/v1/alerts',
   legacyChatAlias: 'Chat uses POST /api/v1/chat (strict ChatRequest: model, messages, max_tokens)',
 } as const;

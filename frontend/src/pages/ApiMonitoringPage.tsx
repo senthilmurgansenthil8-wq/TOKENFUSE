@@ -146,7 +146,7 @@ export function ApiMonitoringPage() {
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
               activeTab === 'requests'
-                ? 'border border-[#00A3FE]/40 bg-[#00A3FE]/20 text-[#FFFFFF]'
+                ? 'border border-tf-primary/40 bg-tf-primary/20 text-[#FFFFFF]'
                 : 'text-[#A1A1AA] hover:text-[#FFFFFF]',
             )}
           >
@@ -159,7 +159,7 @@ export function ApiMonitoringPage() {
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition',
               activeTab === 'chat'
-                ? 'border border-[#00A3FE]/40 bg-[#00A3FE]/20 text-[#7DD3FC]'
+                ? 'border border-tf-primary/40 bg-tf-primary/20 text-tf-text'
                 : 'text-[#A1A1AA] hover:text-[#FFFFFF]',
             )}
           >
@@ -176,7 +176,7 @@ export function ApiMonitoringPage() {
             type="button"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-medium text-[#FFFFFF] transition hover:border-[#00A3FE]/50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-medium text-[#FFFFFF] transition hover:border-tf-primary/50 disabled:opacity-50"
           >
             <RefreshCw className={cn('h-3 w-3', isFetching && 'animate-spin')} />
             Refresh
@@ -225,7 +225,7 @@ export function ApiMonitoringPage() {
         title="API Response Time Trend"
         subtitle="Average end-to-end provider response latency across intervals"
         action={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00A3FE]/30 bg-[#00A3FE]/10 px-2.5 py-1 font-mono text-[11px] text-[#7DD3FC]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-tf-primary/30 bg-tf-primary/10 px-2.5 py-1 font-mono text-[11px] text-tf-text">
             <Timer className="h-3.5 w-3.5" />
             P95: {formatLatency(totals.p95LatencyMs)}
           </span>
@@ -312,7 +312,7 @@ export function ApiMonitoringPage() {
               type="button"
               onClick={handleExport}
               disabled={filteredRequests.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#00A3FE]/40 bg-[#00A3FE]/15 px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition hover:bg-[#00A3FE]/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-tf-primary/40 bg-tf-primary/15 px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition hover:bg-tf-primary/25 disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
               Export CSV
@@ -354,13 +354,13 @@ export function ApiMonitoringPage() {
                   className="cursor-pointer transition-colors hover:bg-[#171717]/75"
                 >
                   <td className="px-5 py-3">
-                    <p className="font-mono font-medium text-[#38BDF8]">{req.id}</p>
+                    <p className="font-mono font-medium text-tf-soft">{req.id}</p>
                     <p className="font-mono text-[10px] text-slate-500">{req.traceId}</p>
                   </td>
                   <td className="px-5 py-3">
                     <p className="font-mono text-[11px] font-medium text-[#FFFFFF]">{req.clientApp}</p>
                     <p className="mt-0.5 font-mono text-[10px] text-[#A1A1AA]">
-                      <span className="text-[#00A3FE]">{req.method}</span> {req.endpoint}
+                      <span className="text-tf-primary">{req.method}</span> {req.endpoint}
                     </p>
                   </td>
                   <td className="px-5 py-3">
@@ -377,7 +377,7 @@ export function ApiMonitoringPage() {
                     <RequestStatusBadge status={req.status} />
                   </td>
                   <td className="px-5 py-3 text-right font-mono text-[#FFFFFF] tabular-nums">
-                    {formatCurrency(req.cost, 'USD', 4)}
+                    {req.cost > 0 ? formatCurrency(req.cost, 'USD', 4) : '—'}
                   </td>
                   <td className="px-5 py-3 text-right text-[#A1A1AA]">
                     {formatTimestamp(req.timestamp)}
@@ -400,7 +400,7 @@ export function ApiMonitoringPage() {
           <div className="w-full max-w-lg rounded-2xl border border-slate-700/70 bg-[#0A0A0A] p-6 shadow-2xl shadow-black/80">
             <div className="flex items-start justify-between gap-4 border-b border-slate-700/45 pb-4">
               <div>
-                <p className="font-mono text-sm font-bold text-[#38BDF8]">{selectedReq.id}</p>
+                <p className="font-mono text-sm font-bold text-tf-soft">{selectedReq.id}</p>
                 <p className="mt-0.5 text-xs text-[#A1A1AA]">
                   Trace <span className="font-mono text-[#FFFFFF]">{selectedReq.traceId}</span>
                 </p>
@@ -424,7 +424,7 @@ export function ApiMonitoringPage() {
                 ['Input Tokens', selectedReq.inputTokens.toLocaleString('en-US')],
                 ['Output Tokens', selectedReq.outputTokens.toLocaleString('en-US')],
                 ['Latency', formatLatency(selectedReq.latencyMs)],
-                ['Reported Cost', formatCurrency(selectedReq.cost, 'USD', 4)],
+                ['Reported Cost', selectedReq.cost > 0 ? formatCurrency(selectedReq.cost, 'USD', 4) : 'Not reported per request'],
               ].map(([label, val]) => (
                 <div key={label} className="rounded-xl border border-slate-700/40 bg-[#111111]/80 p-3">
                   <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">{label}</p>
@@ -441,7 +441,7 @@ export function ApiMonitoringPage() {
             </div>
 
             {selectedReq.errorMessage && (
-              <div className="mt-3 rounded-xl border border-[#FF2E88]/35 bg-[#FF2E88]/10 p-3 text-xs text-[#FF6EB0]">
+              <div className="mt-3 rounded-xl border border-tf-secondary/35 bg-tf-secondary/10 p-3 text-xs text-tf-secondary-text">
                 <p className="font-semibold">Error Detail</p>
                 <p className="mt-1 font-mono text-[11px]">{selectedReq.errorMessage}</p>
               </div>

@@ -1,13 +1,44 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="dual">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('tokenfuse.preferences.v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var t = parsed && parsed.accentTheme;
+          var map = {
+            'neon-blue': 'neon-blue',
+            purple: 'neon-blue',
+            dual: 'dual',
+            cyan: 'dual',
+            'neon-rose': 'neon-rose',
+            emerald: 'neon-rose',
+            rose: 'neon-rose',
+          };
+          var resolved = (t && map[t]) || 'dual';
+          document.documentElement.setAttribute('data-theme', resolved);
+          document.documentElement.setAttribute('data-accent', resolved);
+          if (parsed && (parsed.density === 'compact' || parsed.density === 'comfortable')) {
+            document.documentElement.setAttribute('data-density', parsed.density);
+          }
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dual');
+        }
+      })();
+    </script>
     <meta
       name="description"
       content="TOKENFUSE — AI token consumption, API monitoring, cost analytics, and loop detection platform."
     />
     <title>TOKENFUSE — AI Token & API Monitoring</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2300A3FE'/%3E%3Cstop offset='100%25' stop-color='%23FF2E88'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M18.5 6L9.5 18h6l-2 8 9-12h-6l2-8z' fill='%23ffffff'/%3E%3C/svg%3E"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

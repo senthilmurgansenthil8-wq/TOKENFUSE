@@ -31,11 +31,12 @@ What is deliberately NOT here
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from app.gateway.tracker import RequestStatus, UsageRecord
 from app.logging_config import get_logger
@@ -73,6 +74,119 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
     tokens_are_estimated INTEGER NOT NULL,  -- 0 or 1
     status              TEXT    NOT NULL,
     error_detail        TEXT                -- NULL on success
+);
+
+CREATE TABLE IF NOT EXISTS budget_config (
+    id                  INTEGER PRIMARY KEY CHECK (id = 1),
+    request_token_limit INTEGER NOT NULL,
+    task_token_limit    INTEGER NOT NULL,
+    agent_token_limit   INTEGER NOT NULL,
+    global_token_limit  INTEGER NOT NULL,
+    updated_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS budget_history (
+    event_id            TEXT    PRIMARY KEY,
+    event_type          TEXT    NOT NULL,   -- config_updated | budget_blocked | threshold_warning
+    scope               TEXT    NOT NULL,
+    consumed_tokens     INTEGER NOT NULL,
+    limit_tokens        INTEGER NOT NULL,
+    utilization_pct     REAL    NOT NULL,
+    detail              TEXT    NOT NULL,
+    created_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pricing_config (
+    model               TEXT    PRIMARY KEY,
+    provider            TEXT    NOT NULL,
+    input_per_million   TEXT    NOT NULL,   -- Decimal string
+    output_per_million  TEXT    NOT NULL,   -- Decimal string
+    currency            TEXT    NOT NULL,
+    is_simulated        INTEGER NOT NULL,   -- 0 or 1
+    label               TEXT    NOT NULL,
+    updated_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS loop_config (
+    id                  INTEGER PRIMARY KEY CHECK (id = 1),
+    threshold           INTEGER NOT NULL,
+    window_seconds      INTEGER NOT NULL,
+    failure_threshold   INTEGER NOT NULL,
+    updated_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS loop_events (
+    event_id            TEXT    PRIMARY KEY,
+    signature_hash      TEXT    NOT NULL,
+    action_id           TEXT    NOT NULL,
+    outcome             TEXT    NOT NULL,
+    model               TEXT    NOT NULL,
+    provider            TEXT    NOT NULL,
+    agent_id            TEXT    NOT NULL,
+    task_id             TEXT    NOT NULL,
+    repetition_count    INTEGER NOT NULL,
+    confidence          REAL    NOT NULL,
+    severity            TEXT    NOT NULL,   -- confirmed | suspected
+    status              TEXT    NOT NULL,   -- active | investigating | resolved
+    reason              TEXT    NOT NULL,
+    recommended_action  TEXT    NOT NULL,
+    evidence_json       TEXT    NOT NULL,
+    detected_at         TEXT    NOT NULL,
+    updated_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS protection_config (
+    id                        INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled                   INTEGER NOT NULL,
+    max_requests_per_minute   INTEGER NOT NULL,
+    max_tokens_per_request    INTEGER NOT NULL,
+    abnormal_spike_multiplier REAL    NOT NULL,
+    updated_at                TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS protection_events (
+    event_id            TEXT    PRIMARY KEY,
+    request_id          TEXT    NOT NULL,
+    policy              TEXT    NOT NULL,
+    action              TEXT    NOT NULL,   -- blocked | throttled | warned | recovered
+    severity            TEXT    NOT NULL,   -- critical | high | medium | low
+    model               TEXT    NOT NULL,
+    provider            TEXT    NOT NULL,
+    agent_id            TEXT    NOT NULL,
+    task_id             TEXT    NOT NULL,
+    reason              TEXT    NOT NULL,
+    created_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS system_alerts (
+    alert_id            TEXT    PRIMARY KEY,
+    dedup_key           TEXT    NOT NULL UNIQUE,
+    category            TEXT    NOT NULL,   -- token | budget | loop | protection
+    severity            TEXT    NOT NULL,   -- critical | high | medium | low
+    title               TEXT    NOT NULL,
+    description         TEXT    NOT NULL,
+    source              TEXT    NOT NULL,
+    is_read             INTEGER NOT NULL,
+    acknowledged        INTEGER NOT NULL,
+    occurrence_count    INTEGER NOT NULL,
+    created_at          TEXT    NOT NULL,
+    updated_at          TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS optimization_runs (
+    run_id                    TEXT    PRIMARY KEY,
+    request_id                TEXT    NOT NULL,
+    model                     TEXT    NOT NULL,
+    provider                  TEXT    NOT NULL,
+    original_tokens           INTEGER NOT NULL,
+    optimized_tokens          INTEGER NOT NULL,
+    tokens_saved              INTEGER NOT NULL,
+    original_latency_ms       REAL    NOT NULL,
+    optimized_latency_ms      REAL    NOT NULL,
+    estimated_cost_saved_usd  TEXT    NOT NULL,
+    status                    TEXT    NOT NULL,
+    rationale_json            TEXT    NOT NULL,
+    created_at                TEXT    NOT NULL
 );
 """
 
@@ -283,6 +397,478 @@ class LedgerDB:
                 return self._conn.execute(_COUNT_SQL).fetchone()[0]
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to count usage records.") from exc
+
+    # ------------------------------------------------------------------
+    # Extended runtime tables (budget, pricing, loops, protection,
+    # alerts, optimization_runs) — safe additive persistence.
+    # ------------------------------------------------------------------
+
+    def get_budget_config(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT request_token_limit, task_token_limit, agent_token_limit, "
+                    "global_token_limit, updated_at FROM budget_config WHERE id = 1"
+                ).fetchone()
+                if not row:
+                    return None
+                return {
+                    "request_token_limit": row[0],
+                    "task_token_limit": row[1],
+                    "agent_token_limit": row[2],
+                    "global_token_limit": row[3],
+                    "updated_at": row[4],
+                }
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to read budget configuration.") from exc
+
+    def save_budget_config(
+        self,
+        *,
+        request_token_limit: int,
+        task_token_limit: int,
+        agent_token_limit: int,
+        global_token_limit: int,
+        updated_at: str,
+    ) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO budget_config "
+                    "(id, request_token_limit, task_token_limit, agent_token_limit, global_token_limit, updated_at) "
+                    "VALUES (1, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET "
+                    "request_token_limit=excluded.request_token_limit, "
+                    "task_token_limit=excluded.task_token_limit, "
+                    "agent_token_limit=excluded.agent_token_limit, "
+                    "global_token_limit=excluded.global_token_limit, "
+                    "updated_at=excluded.updated_at",
+                    (request_token_limit, task_token_limit, agent_token_limit, global_token_limit, updated_at),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save budget configuration.") from exc
+
+    def save_budget_history(self, entry: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO budget_history "
+                    "(event_id, event_type, scope, consumed_tokens, limit_tokens, utilization_pct, detail, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        entry["event_id"], entry["event_type"], entry["scope"],
+                        entry["consumed_tokens"], entry["limit_tokens"],
+                        entry["utilization_pct"], entry["detail"], entry["created_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save budget history entry.") from exc
+
+    def list_budget_history(self, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT event_id, event_type, scope, consumed_tokens, limit_tokens, "
+                    "utilization_pct, detail, created_at FROM budget_history "
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                return [
+                    {
+                        "event_id": r[0], "event_type": r[1], "scope": r[2],
+                        "consumed_tokens": r[3], "limit_tokens": r[4],
+                        "utilization_pct": r[5], "detail": r[6], "created_at": r[7],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list budget history.") from exc
+
+    def save_pricing_entry(self, entry: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO pricing_config "
+                    "(model, provider, input_per_million, output_per_million, currency, is_simulated, label, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(model) DO UPDATE SET "
+                    "provider=excluded.provider, "
+                    "input_per_million=excluded.input_per_million, "
+                    "output_per_million=excluded.output_per_million, "
+                    "currency=excluded.currency, "
+                    "is_simulated=excluded.is_simulated, "
+                    "label=excluded.label, "
+                    "updated_at=excluded.updated_at",
+                    (
+                        entry["model"], entry["provider"], entry["input_per_million"],
+                        entry["output_per_million"], entry["currency"],
+                        1 if entry["is_simulated"] else 0, entry["label"], entry["updated_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save pricing entry.") from exc
+
+    def list_pricing_entries(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT model, provider, input_per_million, output_per_million, "
+                    "currency, is_simulated, label, updated_at FROM pricing_config ORDER BY model"
+                ).fetchall()
+                return [
+                    {
+                        "model": r[0], "provider": r[1],
+                        "input_per_million": r[2], "output_per_million": r[3],
+                        "currency": r[4], "is_simulated": bool(r[5]),
+                        "label": r[6], "updated_at": r[7],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list pricing entries.") from exc
+
+    def get_loop_config(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT threshold, window_seconds, failure_threshold, updated_at "
+                    "FROM loop_config WHERE id = 1"
+                ).fetchone()
+                if not row:
+                    return None
+                return {
+                    "threshold": row[0],
+                    "window_seconds": row[1],
+                    "failure_threshold": row[2],
+                    "updated_at": row[3],
+                }
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to read loop configuration.") from exc
+
+    def save_loop_config(
+        self, *, threshold: int, window_seconds: int, failure_threshold: int, updated_at: str
+    ) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO loop_config (id, threshold, window_seconds, failure_threshold, updated_at) "
+                    "VALUES (1, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET "
+                    "threshold=excluded.threshold, window_seconds=excluded.window_seconds, "
+                    "failure_threshold=excluded.failure_threshold, updated_at=excluded.updated_at",
+                    (threshold, window_seconds, failure_threshold, updated_at),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save loop configuration.") from exc
+
+    def save_loop_event(self, event: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO loop_events "
+                    "(event_id, signature_hash, action_id, outcome, model, provider, agent_id, task_id, "
+                    "repetition_count, confidence, severity, status, reason, recommended_action, "
+                    "evidence_json, detected_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        event["event_id"], event["signature_hash"], event["action_id"],
+                        event["outcome"], event["model"], event["provider"],
+                        event["agent_id"], event["task_id"], event["repetition_count"],
+                        event["confidence"], event["severity"], event["status"],
+                        event["reason"], event["recommended_action"],
+                        json.dumps(event["evidence"]), event["detected_at"], event["updated_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save loop event.") from exc
+
+    def list_loop_events(self, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT event_id, signature_hash, action_id, outcome, model, provider, agent_id, task_id, "
+                    "repetition_count, confidence, severity, status, reason, recommended_action, "
+                    "evidence_json, detected_at, updated_at FROM loop_events "
+                    "ORDER BY detected_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                return [
+                    {
+                        "event_id": r[0], "signature_hash": r[1], "action_id": r[2],
+                        "outcome": r[3], "model": r[4], "provider": r[5],
+                        "agent_id": r[6], "task_id": r[7], "repetition_count": r[8],
+                        "confidence": r[9], "severity": r[10], "status": r[11],
+                        "reason": r[12], "recommended_action": r[13],
+                        "evidence": json.loads(r[14]) if r[14] else {},
+                        "detected_at": r[15], "updated_at": r[16],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list loop events.") from exc
+
+    def update_loop_status(self, event_id: str, status: str, updated_at: str) -> bool:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                cur = self._conn.execute(
+                    "UPDATE loop_events SET status = ?, updated_at = ? WHERE event_id = ?",
+                    (status, updated_at, event_id),
+                )
+                self._conn.execute("COMMIT")
+                return cur.rowcount > 0
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to update loop event status.") from exc
+
+    def get_protection_config(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT enabled, max_requests_per_minute, max_tokens_per_request, "
+                    "abnormal_spike_multiplier, updated_at FROM protection_config WHERE id = 1"
+                ).fetchone()
+                if not row:
+                    return None
+                return {
+                    "enabled": bool(row[0]),
+                    "max_requests_per_minute": row[1],
+                    "max_tokens_per_request": row[2],
+                    "abnormal_spike_multiplier": row[3],
+                    "updated_at": row[4],
+                }
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to read protection configuration.") from exc
+
+    def save_protection_config(
+        self,
+        *,
+        enabled: bool,
+        max_requests_per_minute: int,
+        max_tokens_per_request: int,
+        abnormal_spike_multiplier: float,
+        updated_at: str,
+    ) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO protection_config "
+                    "(id, enabled, max_requests_per_minute, max_tokens_per_request, abnormal_spike_multiplier, updated_at) "
+                    "VALUES (1, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET "
+                    "enabled=excluded.enabled, "
+                    "max_requests_per_minute=excluded.max_requests_per_minute, "
+                    "max_tokens_per_request=excluded.max_tokens_per_request, "
+                    "abnormal_spike_multiplier=excluded.abnormal_spike_multiplier, "
+                    "updated_at=excluded.updated_at",
+                    (
+                        1 if enabled else 0, max_requests_per_minute,
+                        max_tokens_per_request, abnormal_spike_multiplier, updated_at,
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save protection configuration.") from exc
+
+    def save_protection_event(self, event: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO protection_events "
+                    "(event_id, request_id, policy, action, severity, model, provider, agent_id, task_id, reason, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        event["event_id"], event["request_id"], event["policy"],
+                        event["action"], event["severity"], event["model"],
+                        event["provider"], event["agent_id"], event["task_id"],
+                        event["reason"], event["created_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save protection event.") from exc
+
+    def list_protection_events(self, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT event_id, request_id, policy, action, severity, model, provider, "
+                    "agent_id, task_id, reason, created_at FROM protection_events "
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                return [
+                    {
+                        "event_id": r[0], "request_id": r[1], "policy": r[2],
+                        "action": r[3], "severity": r[4], "model": r[5],
+                        "provider": r[6], "agent_id": r[7], "task_id": r[8],
+                        "reason": r[9], "created_at": r[10],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list protection events.") from exc
+
+    def upsert_alert(self, alert: Dict[str, Any]) -> Dict[str, Any]:
+        """Insert a new alert or increment occurrence_count on duplicate dedup_key."""
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                existing = self._conn.execute(
+                    "SELECT alert_id, occurrence_count FROM system_alerts WHERE dedup_key = ?",
+                    (alert["dedup_key"],),
+                ).fetchone()
+                if existing:
+                    alert_id, count = existing[0], existing[1] + 1
+                    self._conn.execute(
+                        "UPDATE system_alerts SET description=?, severity=?, occurrence_count=?, "
+                        "updated_at=?, is_read=0 WHERE alert_id=?",
+                        (alert["description"], alert["severity"], count, alert["updated_at"], alert_id),
+                    )
+                    self._conn.execute("COMMIT")
+                    return {**alert, "alert_id": alert_id, "occurrence_count": count, "deduplicated": True}
+
+                self._conn.execute(
+                    "INSERT INTO system_alerts "
+                    "(alert_id, dedup_key, category, severity, title, description, source, "
+                    "is_read, acknowledged, occurrence_count, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        alert["alert_id"], alert["dedup_key"], alert["category"],
+                        alert["severity"], alert["title"], alert["description"],
+                        alert["source"], 0, 0, 1, alert["created_at"], alert["updated_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+                return {**alert, "occurrence_count": 1, "deduplicated": False}
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to upsert system alert.") from exc
+
+    def list_alerts(self, limit: int = 200) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT alert_id, dedup_key, category, severity, title, description, source, "
+                    "is_read, acknowledged, occurrence_count, created_at, updated_at "
+                    "FROM system_alerts ORDER BY updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                return [
+                    {
+                        "alert_id": r[0], "dedup_key": r[1], "category": r[2],
+                        "severity": r[3], "title": r[4], "description": r[5],
+                        "source": r[6], "read": bool(r[7]), "acknowledged": bool(r[8]),
+                        "occurrence_count": r[9], "created_at": r[10], "updated_at": r[11],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list system alerts.") from exc
+
+    def update_alert(
+        self, alert_id: str, *, read: Optional[bool], acknowledged: Optional[bool], updated_at: str
+    ) -> bool:
+        with self._lock:
+            try:
+                fields: List[str] = ["updated_at = ?"]
+                params: List[Any] = [updated_at]
+                if read is not None:
+                    fields.append("is_read = ?")
+                    params.append(1 if read else 0)
+                if acknowledged is not None:
+                    fields.append("acknowledged = ?")
+                    params.append(1 if acknowledged else 0)
+                params.append(alert_id)
+                self._conn.execute("BEGIN")
+                cur = self._conn.execute(
+                    f"UPDATE system_alerts SET {', '.join(fields)} WHERE alert_id = ?",
+                    tuple(params),
+                )
+                self._conn.execute("COMMIT")
+                return cur.rowcount > 0
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to update system alert.") from exc
+
+    def mark_all_alerts_read(self, updated_at: str) -> int:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                cur = self._conn.execute(
+                    "UPDATE system_alerts SET is_read = 1, updated_at = ? WHERE is_read = 0",
+                    (updated_at,),
+                )
+                self._conn.execute("COMMIT")
+                return cur.rowcount
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to mark alerts read.") from exc
+
+    def save_optimization_run(self, run: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO optimization_runs "
+                    "(run_id, request_id, model, provider, original_tokens, optimized_tokens, "
+                    "tokens_saved, original_latency_ms, optimized_latency_ms, "
+                    "estimated_cost_saved_usd, status, rationale_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        run["run_id"], run["request_id"], run["model"], run["provider"],
+                        run["original_tokens"], run["optimized_tokens"], run["tokens_saved"],
+                        run["original_latency_ms"], run["optimized_latency_ms"],
+                        run["estimated_cost_saved_usd"], run["status"],
+                        json.dumps(run["rationale"]), run["created_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save optimization run.") from exc
+
+    def list_optimization_runs(self, limit: int = 100) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT run_id, request_id, model, provider, original_tokens, optimized_tokens, "
+                    "tokens_saved, original_latency_ms, optimized_latency_ms, "
+                    "estimated_cost_saved_usd, status, rationale_json, created_at "
+                    "FROM optimization_runs ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+                return [
+                    {
+                        "run_id": r[0], "request_id": r[1], "model": r[2], "provider": r[3],
+                        "original_tokens": r[4], "optimized_tokens": r[5], "tokens_saved": r[6],
+                        "original_latency_ms": r[7], "optimized_latency_ms": r[8],
+                        "estimated_cost_saved_usd": r[9], "status": r[10],
+                        "rationale": json.loads(r[11]) if r[11] else [], "created_at": r[12],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list optimization runs.") from exc
 
     # ------------------------------------------------------------------
     # Lifecycle

@@ -7,14 +7,13 @@ import {
   LogOut,
   Menu,
   Radio,
-  Search,
   Settings,
   User,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { useAppState } from '@/hooks/useAppState';
 import { SeverityBadge } from '@/components/cards/Badge';
+import { GlobalSearchBox } from './GlobalSearchBox';
 import { formatRelativeTime } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import type { SystemAlert } from '@/types/api';
@@ -34,7 +33,6 @@ export function TopNavbar({
 }: TopNavbarProps) {
   const navigate = useNavigate();
   const {
-    globalSearch,
     setGlobalSearch,
     connectionState,
     preferences,
@@ -83,25 +81,25 @@ export function TopNavbar({
     degraded: {
       icon: Radio,
       label: 'Check Health',
-      cls: 'border-[#00A3FE]/40 bg-[#00A3FE]/10 text-[#00A3FE]',
+      cls: 'border-tf-primary/40 bg-tf-primary/10 text-tf-primary',
     },
     disconnected: {
       icon: WifiOff,
       label: 'API Offline',
-      cls: 'border-[#FF2E88]/40 bg-[#FF2E88]/12 text-[#FF6EB0]',
+      cls: 'border-tf-secondary/45 bg-tf-secondary/12 text-tf-secondary-text',
     },
   }[connectionState];
 
   const ConnIcon = connectionChip.icon;
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-white/10 bg-[#000000]/85 px-4 backdrop-blur-xl sm:px-6">
+    <header className="tf-navbar-glass sticky top-0 z-20 flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="rounded-lg border border-white/12 bg-[#111111] p-2 text-[#A1A1AA] transition hover:border-[#00A3FE]/50 hover:text-white lg:hidden"
+          className="rounded-lg border border-white/12 bg-[#111111] p-2 text-[#A1A1AA] transition hover:border-tf-primary/50 hover:text-white lg:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -111,31 +109,8 @@ export function TopNavbar({
         </div>
       </div>
 
-      {/* Search bar */}
-      <div className="relative hidden max-w-sm flex-1 md:block">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          value={globalSearch}
-          onChange={(e) => setGlobalSearch(e.target.value)}
-          placeholder="Search models, providers, traces, alerts…"
-          aria-label="Global dashboard search"
-          className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] py-2 pl-9 pr-8 text-xs text-white placeholder:text-zinc-500 transition focus:border-[#00A3FE]/60 focus:bg-[#111111]"
-        />
-        {globalSearch && (
-          <button
-            type="button"
-            onClick={() => setGlobalSearch('')}
-            aria-label="Clear search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
+      {/* Global search with live observed models, providers, pages & requests */}
+      <GlobalSearchBox className="hidden max-w-md flex-1 md:block" />
 
       {/* Right actions */}
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -149,7 +124,7 @@ export function TopNavbar({
             connectionChip.cls,
           )}
         >
-          <ConnIcon className={cn('h-3 w-3', isCheckingBackend && 'animate-pulse')} />
+          <ConnIcon className={cn('h-3 w-3', isCheckingBackend ? 'animate-pulse' : connectionState === 'connected' && 'tf-live-dot')} />
           <span>{isCheckingBackend ? 'Checking…' : connectionChip.label}</span>
         </button>
 
@@ -163,11 +138,11 @@ export function TopNavbar({
             }}
             aria-label={`Notifications (${unreadCount} unread)`}
             aria-expanded={notifOpen}
-            className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-white/12 bg-[#111111] text-[#A1A1AA] transition hover:border-[#00A3FE]/50 hover:text-white"
+            className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-white/12 bg-[#111111] text-[#A1A1AA] transition hover:border-tf-primary/50 hover:text-white"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF2E88] px-1 font-mono text-[9px] font-bold text-white shadow-[0_0_12px_rgba(255,46,136,0.7)]">
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-tf-secondary px-1 font-mono text-[9px] font-bold text-white shadow-[0_0_12px_var(--tf-secondary-glow)]">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -184,7 +159,7 @@ export function TopNavbar({
                   <button
                     type="button"
                     onClick={() => markAllAlertsRead(alerts.map((a) => a.id))}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-[#00A3FE] transition hover:bg-[#00A3FE]/10"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-tf-primary transition hover:bg-tf-primary/10"
                   >
                     <CheckCheck className="h-3 w-3" />
                     Mark all read
@@ -231,7 +206,7 @@ export function TopNavbar({
                 <Link
                   to="/alerts"
                   onClick={() => setNotifOpen(false)}
-                  className="block rounded-lg py-1.5 text-xs font-medium text-[#00A3FE] transition hover:bg-[#00A3FE]/10"
+                  className="block rounded-lg py-1.5 text-xs font-medium text-tf-primary transition hover:bg-tf-primary/10"
                 >
                   View all alerts
                 </Link>
@@ -250,9 +225,9 @@ export function TopNavbar({
             }}
             aria-label="Open user menu"
             aria-expanded={profileOpen}
-            className="flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#111111] py-1.5 pl-1.5 pr-2.5 transition hover:border-[#00A3FE]/50"
+            className="flex items-center gap-2.5 rounded-xl border border-white/12 bg-[#111111] py-1.5 pl-1.5 pr-2.5 transition hover:border-tf-primary/50"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#00A3FE] to-[#FF2E88] text-[11px] font-bold text-white">
+            <div className="tf-brand-mark flex h-7 w-7 items-center justify-center rounded-lg text-[11px] font-bold text-white">
               {initials || 'TF'}
             </div>
             <div className="hidden text-left leading-tight xl:block">
@@ -266,7 +241,7 @@ export function TopNavbar({
               <div className="border-b border-white/10 px-4 py-3">
                 <p className="text-xs font-semibold text-white">{preferences.displayName}</p>
                 <p className="truncate text-[11px] text-[#A1A1AA]">{preferences.email}</p>
-                <p className="mt-1 text-[10px] font-medium text-[#00A3FE]">{preferences.organization}</p>
+                <p className="mt-1 text-[10px] font-medium text-tf-primary">{preferences.organization}</p>
               </div>
               <div className="p-1.5">
                 <Link

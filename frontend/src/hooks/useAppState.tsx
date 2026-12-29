@@ -12,6 +12,13 @@ import { pingBackendHealth, setApiBaseUrl } from '@/services/apiClient';
 import { ENV_CONFIG } from '@/services/config';
 import { telemetrySocket } from '@/services/socketService';
 import { telemetryService } from '@/services/telemetryService';
+import {
+  applyThemeToDocument,
+  DEFAULT_THEME_ID,
+  getThemePalette,
+  normalizeThemeId,
+  type ThemePalette,
+} from '@/utils/theme';
 import type {
   BackendHealthDetails,
   ConnectionState,
@@ -27,7 +34,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   email: 'alex.morgan@tokenfuse.ai',
   organization: 'TokenFuse Labs',
   role: 'Platform Engineer',
-  accentTheme: 'purple',
+  accentTheme: DEFAULT_THEME_ID,
   density: 'comfortable',
   autoRefreshSeconds: 30,
   defaultTimeRange: '24h',
@@ -44,7 +51,12 @@ function loadPreferences(): UserPreferences {
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFERENCES;
-    return { ...DEFAULT_PREFERENCES, ...(JSON.parse(raw) as Partial<UserPreferences>) };
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...parsed,
+      accentTheme: normalizeThemeId(parsed.accentTheme),
+    };
   } catch {
     return DEFAULT_PREFERENCES;
   }
@@ -61,6 +73,7 @@ interface AppStateContextValue {
   globalSearch: string;
   setGlobalSearch: (value: string) => void;
   preferences: UserPreferences;
+  themePalette: ThemePalette;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   resetPreferences: () => void;
   useMockData: boolean;
@@ -102,7 +115,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage quota errors in restricted contexts
     }
-    document.documentElement.setAttribute('data-accent', preferences.accentTheme);
+    applyThemeToDocument(preferences.accentTheme);
     document.documentElement.setAttribute('data-density', preferences.density);
     setApiBaseUrl(preferences.apiBaseUrlOverride || ENV_CONFIG.apiBaseUrl);
   }, [preferences]);
@@ -147,13 +160,37 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [useMockData, lastHealthCheck, socketStatus]);
 
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
-    setPreferences((prev) => ({ ...prev, ...patch }));
+    setPreferences((prev) => {
+      const next: UserPreferences = {
+        ...prev,
+        ...patch,
+        accentTheme:
+          patch.accentTheme !== undefined
+            ? normalizeThemeId(patch.accentTheme)
+            : prev.accentTheme,
+      };
+      if (patch.accentTheme !== undefined) {
+        applyThemeToDocument(next.accentTheme);
+      }
+      try {
+        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
   }, []);
 
   const resetPreferences = useCallback(() => {
+    applyThemeToDocument(DEFAULT_PREFERENCES.accentTheme);
     setPreferences(DEFAULT_PREFERENCES);
     setTimeRange(DEFAULT_PREFERENCES.defaultTimeRange);
   }, []);
+
+  const themePalette = useMemo(
+    () => getThemePalette(preferences.accentTheme),
+    [preferences.accentTheme],
+  );
 
   const refreshModeLabel = useMemo(() => {
     if (!useMockData && ENV_CONFIG.enableSocket && socketStatus === 'connected') {
@@ -206,6 +243,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       globalSearch,
       setGlobalSearch,
       preferences,
+      themePalette,
       updatePreferences,
       resetPreferences,
       useMockData,
@@ -226,6 +264,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       timeRange,
       globalSearch,
       preferences,
+      themePalette,
       updatePreferences,
       resetPreferences,
       useMockData,

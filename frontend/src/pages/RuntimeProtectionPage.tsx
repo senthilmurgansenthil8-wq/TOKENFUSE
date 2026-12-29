@@ -1,449 +1,368 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  CheckCircle2,
-  Info,
+  RefreshCw,
+  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldOff,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import { SurfaceCard } from '@/components/cards/SurfaceCard';
 import { MetricCard } from '@/components/cards/MetricCard';
-import { Badge, SeverityBadge } from '@/components/cards/Badge';
-import { EmptyState } from '@/components/cards/StateViews';
-import { DataTableShell } from '@/components/tables/DataTableShell';
-import { getDemoProtectionSnapshot } from '@/services/protectionMockData';
-import { PLANNED_BACKEND_FEATURES } from '@/services/config';
-import { useAppState } from '@/hooks/useAppState';
+import { Badge } from '@/components/cards/Badge';
+import { EmptyState, ErrorState, KpiSkeletonGrid } from '@/components/cards/StateViews';
 import {
-  formatCompactNumber,
-  formatCurrency,
-  formatTimestamp,
-} from '@/utils/format';
+  fetchProtectionStatus,
+  resetBackendCircuitBreaker,
+  updateProtectionConfig,
+} from '@/services/telemetryService';
+import { useAppState } from '@/hooks/useAppState';
+import { formatTimestamp } from '@/utils/format';
 import { cn } from '@/utils/cn';
-import type {
-  PreventionAction,
-  ProtectionEvent,
-  ProtectionState,
-} from '@/types/api';
 
-const STATE_META: Record<
-  ProtectionState,
-  { label: string; badgeTone: 'green' | 'slate' | 'orange' | 'red'; icon: typeof Shield; desc: string }
-> = {
-  active: {
-    label: 'Active (Verified)',
-    badgeTone: 'green',
-    icon: Shield,
-    desc: 'Backend confirmed enforcement policies are actively protecting AI traffic.',
-  },
-  inactive: {
-    label: 'Inactive',
-    badgeTone: 'slate',
-    icon: ShieldOff,
-    desc: 'Runtime enforcement is paused. Telemetry may still be observed.',
-  },
-  warning: {
-    label: 'Warning',
-    badgeTone: 'orange',
-    icon: ShieldAlert,
-    desc: 'One or more policies degraded or approaching enforcement threshold.',
-  },
-  unavailable: {
-    label: 'Unavailable / Unverified',
-    badgeTone: 'red',
-    icon: AlertTriangle,
-    desc: 'No verified backend runtime protection API responded. Enforcement status cannot be claimed as active.',
-  },
+const STATUS_META = {
+  active: { label: 'Active (Verified)', tone: 'green' as const, icon: Shield },
+  inactive: { label: 'Inactive', tone: 'slate' as const, icon: ShieldOff },
+  warning: { label: 'Warning', tone: 'orange' as const, icon: ShieldAlert },
 };
 
-function actionBadge(action: PreventionAction) {
-  const map: Record<PreventionAction, { label: string; tone: 'red' | 'orange' | 'purple' | 'cyan' }> = {
-    blocked: { label: 'Blocked', tone: 'red' },
-    throttled: { label: 'Throttled', tone: 'orange' },
-    alert_only: { label: 'Alert Only', tone: 'purple' },
-    monitoring: { label: 'Monitoring', tone: 'cyan' },
-  };
-  const cfg = map[action];
-  return <Badge tone={cfg.tone} dot>{cfg.label}</Badge>;
-}
-
 export function RuntimeProtectionPage() {
-  const { globalSearch } = useAppState();
-  const baseSnapshot = useMemo(() => getDemoProtectionSnapshot(), []);
+  const { useMockData, globalSearch } = useAppState();
+  const protQuery = useQuery({
+    queryKey: ['telemetry', 'protection', useMockData],
+    queryFn: fetchProtectionStatus,
+    enabled: !useMockData,
+    refetchInterval: 15_000,
+  });
 
-  // Local preview policy toggles — never claimed as persisted backend enforcement.
-  const [policyEnabled, setPolicyEnabled] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(baseSnapshot.policies.map((p) => [p.id, p.enabled])),
-  );
-  const [actionFilter, setActionFilter] = useState<'all' | PreventionAction>('all');
-  const [selectedEvent, setSelectedEvent] = useState<ProtectionEvent | null>(null);
-  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
+  const [enabled, setEnabled] = useState(true);
+  const [maxRpm, setMaxRpm] = useState('300');
+  const [maxTokens, setMaxTokens] = useState('4096');
+  const [spikeMult, setSpikeMult] = useState('5.0');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionFilter, setActionFilter] = useState<'all' | 'blocked' | 'warned'>('all');
 
-  // Honest status: never report `active` unless backendVerified === true.
-  const effectiveStatus: ProtectionState = baseSnapshot.backendVerified
-    ? baseSnapshot.status
-    : 'unavailable';
-
-  const statusInfo = STATE_META[effectiveStatus];
-  const StatusIcon = statusInfo.icon;
+  useEffect(() => {
+    if (protQuery.data?.config) {
+      setEnabled(protQuery.data.config.enabled);
+      setMaxRpm(String(protQuery.data.config.max_requests_per_minute));
+      setMaxTokens(String(protQuery.data.config.max_tokens_per_request));
+      setSpikeMult(String(protQuery.data.config.abnormal_spike_multiplier));
+    }
+  }, [protQuery.data?.config]);
 
   const filteredEvents = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
-    return baseSnapshot.events.filter((ev) => {
+    return (protQuery.data?.events ?? []).filter((ev) => {
       const matchAction = actionFilter === 'all' || ev.action === actionFilter;
       const matchSearch =
         !q ||
-        ev.agent.toLowerCase().includes(q) ||
-        ev.provider.toLowerCase().includes(q) ||
+        ev.policy.toLowerCase().includes(q) ||
+        ev.reason.toLowerCase().includes(q) ||
         ev.model.toLowerCase().includes(q) ||
-        ev.policyName.toLowerCase().includes(q) ||
-        ev.reason.toLowerCase().includes(q);
+        ev.agent_id.toLowerCase().includes(q);
       return matchAction && matchSearch;
     });
-  }, [baseSnapshot.events, actionFilter, globalSearch]);
+  }, [protQuery.data?.events, actionFilter, globalSearch]);
 
-  const enabledPoliciesCount = Object.values(policyEnabled).filter(Boolean).length;
-  const blockedCount = baseSnapshot.events.filter((e) => e.action === 'blocked').length;
+  if (useMockData) {
+    return (
+      <div className="rounded-2xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 p-6 text-xs text-[#FCD34D]">
+        <p className="font-semibold">Demo Mode is active.</p>
+        <p className="mt-1">
+          Switch to Live API mode in Settings to inspect and enforce real backend runtime protection
+          policies via <code>GET /api/v1/protection</code>.
+        </p>
+      </div>
+    );
+  }
 
-  const handleTogglePolicy = (id: string, name: string) => {
-    setPolicyEnabled((prev) => {
-      const next = !prev[id];
-      setPreviewNotice(
-        `Local preview updated: "${name}" set to ${next ? 'Enabled' : 'Disabled'}. Not sent to backend (API pending).`,
-      );
-      return { ...prev, [id]: next };
-    });
+  if (protQuery.isLoading) {
+    return (
+      <div className="space-y-6">
+        <KpiSkeletonGrid count={4} />
+      </div>
+    );
+  }
+
+  if (protQuery.isError || !protQuery.data) {
+    return (
+      <ErrorState
+        title="Runtime Protection API unreachable"
+        message={
+          protQuery.error instanceof Error
+            ? `${protQuery.error.message} (GET /api/v1/protection)`
+            : 'Unable to verify runtime protection status from backend.'
+        }
+        onRetry={() => void protQuery.refetch()}
+      />
+    );
+  }
+
+  const p = protQuery.data;
+  const meta = STATUS_META[p.status] ?? STATUS_META.active;
+  const StatusIcon = meta.icon;
+
+  const handleSave = async () => {
+    setNotice(null);
+    const rpm = Number(maxRpm);
+    const tok = Number(maxTokens);
+    const mult = Number(spikeMult);
+    if (!Number.isInteger(rpm) || rpm < 1 || !Number.isInteger(tok) || tok < 1 || tok > 4096 || !Number.isFinite(mult) || mult < 1.5) {
+      setNotice('Invalid values: rpm >= 1, tokens 1..4096, spike multiplier >= 1.5.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateProtectionConfig({
+        enabled,
+        max_requests_per_minute: rpm,
+        max_tokens_per_request: tok,
+        abnormal_spike_multiplier: mult,
+      });
+      setNotice('Runtime protection policies saved & actively enforced.');
+      void protQuery.refetch();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Failed to save protection policy.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetBreaker = async () => {
+    setNotice(null);
+    try {
+      await resetBackendCircuitBreaker();
+      setNotice('Provider circuit breaker reset to CLOSED.');
+      void protQuery.refetch();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Failed to reset circuit breaker.');
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Honest Backend Availability Banner */}
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-[#FF2E88]/35 bg-[#FF2E88]/8 px-4 py-3 text-xs text-[#FF6EB0]">
+      {/* Live Verified Status Banner */}
+      <div
+        className={cn(
+          'flex flex-wrap items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-xs',
+          p.status === 'active'
+            ? 'border-[#22C55E]/35 bg-[#22C55E]/8 text-[#86EFAC]'
+            : p.status === 'warning'
+              ? 'border-[#F59E0B]/35 bg-[#F59E0B]/8 text-[#FCD34D]'
+              : 'border-slate-700/60 bg-slate-900/60 text-[#A1A1AA]',
+        )}
+      >
         <div className="flex items-start gap-2.5">
           <StatusIcon className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="space-y-0.5">
+          <div>
             <p className="font-semibold">
-              Protection Status: {statusInfo.label} — Backend Verification Pending
+              Protection Status: {meta.label} — Live Backend Enforcement Verified
             </p>
-            <p className="text-[#FF6EB0]/85">
-              {PLANNED_BACKEND_FEATURES.runtimeProtection}. Policies and events below are clearly
-              labelled <strong>DEMO PREVIEW</strong> records and do not enforce live blocking.
+            <p className="mt-0.5 opacity-85">
+              Connected to <code>GET /api/v1/protection</code>. Policies below actively block
+              rate-limit, token-limit, and budget violations inside gateway dispatch.
             </p>
           </div>
         </div>
-        <Badge tone={statusInfo.badgeTone} dot>
-          {statusInfo.label}
+        <Badge tone={meta.tone} dot>
+          {meta.label}
         </Badge>
       </div>
 
-      {/* KPI cards */}
+      {/* KPI Row */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           title="Protection Status"
-          value="Unverified"
-          icon={ShieldOff}
-          accent="red"
-          footer="Waiting for backend enforcement API"
+          value={p.status === 'active' ? 'Active' : p.status === 'warning' ? 'Warning' : 'Inactive'}
+          icon={StatusIcon}
+          accent={p.status === 'active' ? 'green' : p.status === 'warning' ? 'orange' : 'cyan'}
+          footer={`Circuit breaker: ${p.circuit_breaker_state}`}
         />
         <MetricCard
-          title="Policies (Preview)"
-          value={`${enabledPoliciesCount}/${baseSnapshot.policies.length}`}
+          title="Active Policies"
+          value={`${p.totals.active_policies}/${p.totals.total_policies}`}
           icon={SlidersHorizontal}
           accent="purple"
-          footer="Local toggle preview only"
+          footer={`Current rate: ${p.current_requests_per_minute} req/min`}
         />
         <MetricCard
-          title="Sample Interventions"
-          value={String(baseSnapshot.events.length)}
+          title="Blocked Events"
+          value={String(p.totals.blocked_events)}
+          icon={AlertTriangle}
+          accent="red"
+          footer="Hard-stopped by policy"
+        />
+        <MetricCard
+          title="Warnings Recorded"
+          value={String(p.totals.warned_events)}
           icon={ShieldAlert}
           accent="orange"
-          footer={`${blockedCount} blocked in demo history`}
-        />
-        <MetricCard
-          title="Backend Sync"
-          value="Pending"
-          icon={CheckCircle2}
-          accent="cyan"
-          footer="Requires policy & event endpoints"
+          footer={`${p.totals.total_events} total events`}
         />
       </div>
 
-      {/* Status state reference strip */}
+      {/* Live Enforcement Policy Config */}
       <SurfaceCard
-        title="Protection State Definitions"
-        subtitle="Explicit state model rendered once backend verification is connected"
+        title="Enforcement Policy Configuration"
+        subtitle="Persisted via POST /api/v1/protection/config and enforced immediately"
+        action={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleResetBreaker()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] text-white hover:border-tf-primary/50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset Breaker
+            </button>
+            <button
+              type="button"
+              onClick={() => void protQuery.refetch()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] text-white hover:border-tf-primary/50"
+            >
+              <RefreshCw className={cn('h-3 w-3', protQuery.isFetching && 'animate-spin')} />
+              Refresh
+            </button>
+          </div>
+        }
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {(['active', 'inactive', 'warning', 'unavailable'] as ProtectionState[]).map((st) => {
-            const meta = STATE_META[st];
-            const Icon = meta.icon;
-            const current = effectiveStatus === st;
-            return (
-              <div
-                key={st}
-                className={cn(
-                  'rounded-xl border p-3.5 text-xs transition',
-                  current
-                    ? 'border-[#FF2E88]/45 bg-[#FF2E88]/10'
-                    : 'border-slate-700/40 bg-[#0A0A0A]/70',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFFFFF]">
-                    <Icon className="h-3.5 w-3.5" />
-                    {meta.label}
-                  </span>
-                  {current && <Badge tone="red">Current</Badge>}
-                </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[#A1A1AA]">{meta.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </SurfaceCard>
-
-      {previewNotice && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-[#00A3FE]/30 bg-[#00A3FE]/10 px-4 py-2.5 text-xs text-[#7DD3FC]"
-        >
-          <span className="flex items-center gap-2">
-            <Info className="h-4 w-4 shrink-0" />
-            {previewNotice}
-          </span>
+        <div className="flex flex-wrap items-end gap-4 text-xs">
+          <label className="flex items-center gap-2 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-white">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="accent-[var(--tf-accent-primary)]"
+            />
+            Enforce Policies
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Max Req / Min</span>
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              value={maxRpm}
+              onChange={(e) => setMaxRpm(e.target.value)}
+              className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Max Tokens / Req</span>
+            <input
+              type="number"
+              min={1}
+              max={4096}
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(e.target.value)}
+              className="w-32 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Spike Multiplier (x)</span>
+            <input
+              type="number"
+              step="0.5"
+              min={1.5}
+              max={100}
+              value={spikeMult}
+              onChange={(e) => setSpikeMult(e.target.value)}
+              className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white"
+            />
+          </label>
           <button
             type="button"
-            onClick={() => setPreviewNotice(null)}
-            aria-label="Dismiss notice"
-            className="text-[#7DD3FC] hover:text-white"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="tf-btn-primary rounded-lg px-4 py-1.5 text-xs font-medium disabled:opacity-50"
           >
-            <X className="h-3.5 w-3.5" />
+            {saving ? 'Saving…' : 'Save Policy'}
           </button>
-        </div>
-      )}
-
-      {/* Policy overview + local configuration preview */}
-      <SurfaceCard
-        title="Policy Overview (Local Configuration Preview)"
-        subtitle="Inspect guardrails and preview toggles before backend persistence is connected"
-        action={<Badge tone="orange">DEMO PREVIEW</Badge>}
-      >
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {baseSnapshot.policies.map((policy) => {
-            const enabled = policyEnabled[policy.id] ?? policy.enabled;
-            return (
-              <div
-                key={policy.id}
-                className="flex flex-col justify-between gap-4 rounded-xl border border-slate-700/45 bg-[#0A0A0A]/85 p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-[#FFFFFF]">{policy.name}</h3>
-                      {actionBadge(policy.action)}
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
-                      {policy.description}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={enabled}
-                    aria-label={`Toggle ${policy.name} preview`}
-                    onClick={() => handleTogglePolicy(policy.id, policy.name)}
-                    className={cn(
-                      'relative h-6 w-11 shrink-0 rounded-full border transition-colors',
-                      enabled ? 'border-[#00A3FE]/60 bg-[#00A3FE]' : 'border-slate-600 bg-slate-800',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-transform',
-                        enabled ? 'left-[22px]' : 'left-0.5',
-                      )}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-700/35 pt-3 text-[11px] text-[#A1A1AA]">
-                  <span>
-                    Threshold: <strong className="font-mono text-[#FFFFFF]">{policy.threshold}</strong>
-                  </span>
-                  <span>
-                    Scope: <strong className="text-[#FFFFFF]">{policy.scope}</strong>
-                  </span>
-                  <span>
-                    Demo triggers:{' '}
-                    <strong className="font-mono text-[#FBBF24]">{policy.triggeredCount}</strong>
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+          {notice && <span className="text-[11px] text-tf-text">{notice}</span>}
         </div>
       </SurfaceCard>
 
-      {/* Protection Event History */}
-      <DataTableShell
-        title="Protection Event History (Demo Sample)"
-        subtitle="Click any event to inspect policy reason, agent context, and saved token estimate"
-        toolbar={
-          <select
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value as 'all' | PreventionAction)}
-            aria-label="Filter by protection action"
-            className="rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 text-xs text-[#FFFFFF]"
-          >
-            <option value="all">All Actions</option>
-            <option value="blocked">Blocked</option>
-            <option value="throttled">Throttled</option>
-            <option value="alert_only">Alert Only</option>
-            <option value="monitoring">Monitoring</option>
-          </select>
-        }
-        footer={
-          <span>
-            Showing {filteredEvents.length} of {baseSnapshot.events.length} demo preview events
-          </span>
+      {/* Policy Overview Cards */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {p.policies.map((pol) => (
+          <SurfaceCard key={pol.id} title={pol.name} subtitle={pol.threshold}>
+            <div className="flex items-center justify-between gap-2 pb-2">
+              <Badge tone={pol.enabled ? 'green' : 'slate'} dot>
+                {pol.enabled ? 'Enforcing' : 'Paused'}
+              </Badge>
+              <Badge tone={pol.action === 'blocked' ? 'red' : 'orange'}>{pol.action}</Badge>
+            </div>
+            <p className="text-xs text-[#A1A1AA]">{pol.description}</p>
+          </SurfaceCard>
+        ))}
+      </div>
+
+      {/* Enforcement Event History */}
+      <SurfaceCard
+        title="Protection Event History"
+        subtitle="Real policy enforcement & warning events persisted in SQLite"
+        action={
+          <div className="flex gap-1.5">
+            {(['all', 'blocked', 'warned'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setActionFilter(f)}
+                className={cn(
+                  'rounded-full border px-2.5 py-1 text-[11px] capitalize transition',
+                  actionFilter === f
+                    ? 'border-tf-primary/60 bg-tf-primary/20 text-white'
+                    : 'border-slate-700/60 bg-[#0A0A0A] text-[#A1A1AA] hover:text-white',
+                )}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
         }
       >
         {filteredEvents.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              title="No matching protection events"
-              description="Reset the action filter or search query."
-            />
-          </div>
+          <EmptyState
+            title="No protection events recorded"
+            description="Policy violations, rate-limit stops, budget blocks, and abnormal token spikes appear here automatically."
+          />
         ) : (
-          <table className="w-full min-w-[820px] text-left text-xs">
-            <thead className="border-b border-slate-700/40 bg-[#0A0A0A]/80 text-[11px] uppercase tracking-wider text-[#A1A1AA]">
-              <tr>
-                <th className="px-5 py-3 font-medium">Event ID</th>
-                <th className="px-5 py-3 font-medium">Policy</th>
-                <th className="px-5 py-3 font-medium">Agent / Model</th>
-                <th className="px-5 py-3 font-medium">Action</th>
-                <th className="px-5 py-3 font-medium">Severity</th>
-                <th className="px-5 py-3 text-right font-medium">Est. Saved</th>
-                <th className="px-5 py-3 text-right font-medium">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {filteredEvents.map((ev) => (
-                <tr
-                  key={ev.id}
-                  onClick={() => setSelectedEvent(ev)}
-                  className="cursor-pointer transition-colors hover:bg-[#171717]/70"
-                >
-                  <td className="px-5 py-3 font-mono text-[#38BDF8]">{ev.id}</td>
-                  <td className="px-5 py-3 font-medium text-[#FFFFFF]">{ev.policyName}</td>
-                  <td className="px-5 py-3">
-                    <p className="font-mono text-[11px] text-[#FFFFFF]">{ev.agent}</p>
-                    <p className="text-[11px] text-[#A1A1AA]">
-                      {ev.provider} • {ev.model}
-                    </p>
-                  </td>
-                  <td className="px-5 py-3">{actionBadge(ev.action)}</td>
-                  <td className="px-5 py-3">
-                    <SeverityBadge severity={ev.severity} />
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono tabular-nums text-[#4ADE80]">
-                    {ev.tokensSavedEstimate !== null
-                      ? `${formatCompactNumber(ev.tokensSavedEstimate)} tok`
-                      : '—'}
-                  </td>
-                  <td className="px-5 py-3 text-right text-[#A1A1AA]">
-                    {formatTimestamp(ev.timestamp)}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-white/10 text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                <tr>
+                  <th className="px-4 py-2.5">Policy</th>
+                  <th className="px-4 py-2.5">Action</th>
+                  <th className="px-4 py-2.5">Model</th>
+                  <th className="px-4 py-2.5">Agent / Task</th>
+                  <th className="px-4 py-2.5">Reason</th>
+                  <th className="px-4 py-2.5 text-right">Time</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </DataTableShell>
-
-      {/* Event Details Modal */}
-      {selectedEvent && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Protection event details"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-700/70 bg-[#0A0A0A] p-6 shadow-2xl shadow-black/80">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-700/45 pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {actionBadge(selectedEvent.action)}
-                  <SeverityBadge severity={selectedEvent.severity} />
-                  <Badge tone="orange">DEMO</Badge>
-                </div>
-                <p className="mt-2 font-mono text-xs text-[#38BDF8]">
-                  {selectedEvent.id} • {selectedEvent.policyName}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                aria-label="Close event details"
-                className="rounded-lg p-1.5 text-[#A1A1AA] hover:bg-slate-800 hover:text-[#FFFFFF]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl border border-slate-700/40 bg-[#111111]/80 p-3.5">
-                <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Detection Reason</p>
-                <p className="mt-1 leading-relaxed text-[#FFFFFF]">{selectedEvent.reason}</p>
-              </div>
-              <div className="rounded-xl border border-slate-700/40 bg-[#111111]/60 p-3.5">
-                <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Preview Summary</p>
-                <p className="mt-1 leading-relaxed text-[#A1A1AA]">{selectedEvent.summary}</p>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  ['Agent', selectedEvent.agent],
-                  ['Provider / Model', `${selectedEvent.provider} / ${selectedEvent.model}`],
-                  [
-                    'Est. Tokens Saved',
-                    selectedEvent.tokensSavedEstimate !== null
-                      ? formatCompactNumber(selectedEvent.tokensSavedEstimate)
-                      : 'Unavailable',
-                  ],
-                  [
-                    'Est. Cost Saved',
-                    selectedEvent.costSavedEstimate !== null
-                      ? formatCurrency(selectedEvent.costSavedEstimate)
-                      : 'Unavailable',
-                  ],
-                ].map(([label, val]) => (
-                  <div
-                    key={label}
-                    className="rounded-xl border border-slate-700/35 bg-[#111111]/60 p-3"
-                  >
-                    <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">{label}</p>
-                    <p className="mt-1 font-mono text-[11px] font-medium text-[#FFFFFF]">{val}</p>
-                  </div>
+              </thead>
+              <tbody className="divide-y divide-white/6">
+                {filteredEvents.map((ev) => (
+                  <tr key={ev.event_id} className="hover:bg-white/[0.03]">
+                    <td className="px-4 py-2.5 font-mono text-white">{ev.policy}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge tone={ev.action === 'blocked' ? 'red' : 'orange'} dot>
+                        {ev.action}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[#E2E8F0]">{ev.model}</td>
+                    <td className="px-4 py-2.5 font-mono text-[#A1A1AA]">{ev.agent_id}/{ev.task_id}</td>
+                    <td className="px-4 py-2.5 text-[#CBD5E1]">{ev.reason}</td>
+                    <td className="px-4 py-2.5 text-right font-mono text-[#A1A1AA]">{formatTimestamp(ev.created_at)}</td>
+                  </tr>
                 ))}
-              </div>
-            </div>
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-[#FFFFFF] hover:bg-slate-700"
-              >
-                Close
-              </button>
-            </div>
+              </tbody>
+            </table>
           </div>
-        </div>
-      )}
+        )}
+      </SurfaceCard>
     </div>
   );
 }

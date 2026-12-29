@@ -56,10 +56,9 @@ import {
   formatRelativeTime,
 } from '@/utils/format';
 
-const PROVIDER_COLORS = ['#00A3FE', '#FF2E88', '#22C55E', '#F59E0B', '#38BDF8'];
-
 export function OverviewPage() {
-  const { globalSearch, alertOverrides, lastHealthCheck, checkBackendConnection } = useAppState();
+  const { globalSearch, alertOverrides, lastHealthCheck, checkBackendConnection, themePalette, useMockData } = useAppState();
+  const providerColors = themePalette.chartSeries;
   const summaryQuery = useDashboardSummary();
   const tokensQuery = useTokenAnalytics();
   const costsQuery = useCostAnalytics();
@@ -128,26 +127,26 @@ export function OverviewPage() {
             className="tf-surface tf-surface-interactive flex items-center justify-between gap-4 rounded-2xl p-4"
           >
             <div className="flex items-center gap-3">
-              <MessageSquare className="h-5 w-5 text-[#00A3FE]" />
+              <MessageSquare className="h-5 w-5 text-tf-primary" />
               <div>
                 <p className="text-sm font-semibold text-white">Open AI Chat Workspace</p>
                 <p className="text-xs text-[#A1A1AA]">Test POST /api/v1/chat directly</p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 text-[#00A3FE]" />
+            <ArrowRight className="h-4 w-4 text-tf-primary" />
           </Link>
           <Link
             to="/settings"
             className="tf-surface tf-surface-interactive flex items-center justify-between gap-4 rounded-2xl p-4"
           >
             <div className="flex items-center gap-3">
-              <ShieldCheck className="h-5 w-5 text-[#FF2E88]" />
+              <ShieldCheck className="h-5 w-5 text-tf-secondary" />
               <div>
                 <p className="text-sm font-semibold text-white">Configure Backend &amp; API Key</p>
                 <p className="text-xs text-[#A1A1AA]">Check GET /health and authenticate session</p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 text-[#FF2E88]" />
+            <ArrowRight className="h-4 w-4 text-tf-secondary" />
           </Link>
         </div>
       </div>
@@ -177,7 +176,7 @@ export function OverviewPage() {
         {lastHealthCheck && (
           <span className="font-mono text-[11px]">
             GET {lastHealthCheck.endpointUsed}:{' '}
-            <strong className={lastHealthCheck.reachable ? 'text-[#4ADE80]' : 'text-[#FF2E88]'}>
+            <strong className={lastHealthCheck.reachable ? 'text-[#4ADE80]' : 'text-tf-secondary'}>
               {lastHealthCheck.reachable ? `healthy (${lastHealthCheck.latencyMs}ms)` : 'unreachable'}
             </strong>
           </span>
@@ -263,16 +262,16 @@ export function OverviewPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Link
           to="/chat"
-          className="tf-surface tf-surface-interactive group flex items-center justify-between gap-3 rounded-2xl border border-[#00A3FE]/30 p-4"
+          className="tf-surface tf-surface-interactive group flex items-center justify-between gap-3 rounded-2xl border border-tf-primary/30 p-4"
         >
           <div className="flex items-center gap-3">
-            <MessageSquare className="h-5 w-5 text-[#00A3FE]" />
+            <MessageSquare className="h-5 w-5 text-tf-primary" />
             <div>
               <p className="text-sm font-semibold text-white">AI Chat Workspace</p>
               <p className="text-xs text-[#A1A1AA]">Invoke POST /api/v1/chat</p>
             </div>
           </div>
-          <ArrowRight className="h-4 w-4 text-[#00A3FE] transition-transform group-hover:translate-x-0.5" />
+          <ArrowRight className="h-4 w-4 text-tf-primary transition-transform group-hover:translate-x-0.5" />
         </Link>
 
         <Link
@@ -291,16 +290,16 @@ export function OverviewPage() {
 
         <Link
           to="/comparison"
-          className="tf-surface tf-surface-interactive group flex items-center justify-between gap-3 rounded-2xl border border-[#FF2E88]/25 p-4"
+          className="tf-surface tf-surface-interactive group flex items-center justify-between gap-3 rounded-2xl border border-tf-secondary/25 p-4"
         >
           <div className="flex items-center gap-3">
-            <ShieldCheck className="h-5 w-5 text-[#FF2E88]" />
+            <ShieldCheck className="h-5 w-5 text-tf-secondary" />
             <div>
               <p className="text-sm font-semibold text-white">Before vs After</p>
               <p className="text-xs text-[#A1A1AA]">Demo &amp; manual comparison tool</p>
             </div>
           </div>
-          <ArrowRight className="h-4 w-4 text-[#FF2E88] transition-transform group-hover:translate-x-0.5" />
+          <ArrowRight className="h-4 w-4 text-tf-secondary transition-transform group-hover:translate-x-0.5" />
         </Link>
       </div>
 
@@ -315,7 +314,7 @@ export function OverviewPage() {
           {tokenSeries.length === 0 ? (
             <EmptyState
               title="No token trend data yet"
-              description="Send requests through POST /v1/chat/completions to populate real telemetry."
+              description="Send requests through POST /api/v1/chat to populate real telemetry."
             />
           ) : (
             <div className="h-[260px] w-full">
@@ -323,22 +322,29 @@ export function OverviewPage() {
                 <LineChart data={tokenSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="neonLine" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#00A3FE" />
-                      <stop offset="100%" stopColor="#FF2E88" />
+                      <stop offset="0%" stopColor={themePalette.primary} />
+                      <stop offset="100%" stopColor={themePalette.secondary} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="label" tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis tickFormatter={formatCompactNumber} tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }} axisLine={false} tickLine={false} width={54} />
                   <Tooltip content={<ChartTooltip valueFormatter={(v) => `${formatCompactNumber(v)} tok`} />} />
-                  <Line type="monotone" dataKey="totalTokens" name="Total Tokens" stroke="url(#neonLine)" strokeWidth={2.6} dot={false} activeDot={{ r: 5, fill: '#00A3FE', stroke: '#000000', strokeWidth: 2 }} />
+                  <Line type="monotone" dataKey="totalTokens" name="Total Tokens" stroke="url(#neonLine)" strokeWidth={2.6} dot={false} activeDot={{ r: 5, fill: themePalette.primary, stroke: '#000000', strokeWidth: 2 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           )}
         </ChartFrame>
 
-        <ChartFrame title="Provider Usage & Cost Share" subtitle="Aggregated across connected providers">
+        <ChartFrame
+          title={useMockData ? 'Provider Usage & Cost Share' : 'Provider Usage Share'}
+          subtitle={
+            useMockData
+              ? 'Aggregated across connected providers'
+              : 'Token share reported per provider (cost not itemized per provider)'
+          }
+        >
           {summary.costDistribution.length === 0 && providerUsage.length === 0 ? (
             <EmptyState
               title="No provider activity yet"
@@ -360,16 +366,30 @@ export function OverviewPage() {
                       strokeWidth={2}
                     >
                       {summary.costDistribution.map((entry, idx) => (
-                        <Cell key={entry.name} fill={PROVIDER_COLORS[idx % PROVIDER_COLORS.length]} />
+                        <Cell key={entry.name} fill={providerColors[idx % providerColors.length]} />
                       ))}
                     </Pie>
-                    <Tooltip content={<ChartTooltip valueFormatter={(v) => formatCurrency(v, kpis.currency, 4)} />} />
+                    <Tooltip
+                      content={
+                        <ChartTooltip
+                          valueFormatter={(v) =>
+                            useMockData
+                              ? formatCurrency(v, kpis.currency, 4)
+                              : `${formatCompactNumber(v)} tok`
+                          }
+                        />
+                      }
+                    />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Total</span>
+                  <span className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                    {useMockData ? 'Total Cost' : 'Total Tokens'}
+                  </span>
                   <span className="font-mono text-base font-bold text-white tabular-nums">
-                    {formatCurrency(totalCostPie, kpis.currency, 4)}
+                    {useMockData
+                      ? formatCurrency(totalCostPie, kpis.currency, 4)
+                      : `${formatCompactNumber(totalCostPie)} tok`}
                   </span>
                 </div>
               </div>
@@ -379,7 +399,7 @@ export function OverviewPage() {
                     <span className="flex items-center gap-2 text-[#A1A1AA]">
                       <span
                         className="h-2.5 w-2.5 rounded-sm"
-                        style={{ backgroundColor: PROVIDER_COLORS[i % PROVIDER_COLORS.length] }}
+                        style={{ backgroundColor: providerColors[i % providerColors.length] }}
                       />
                       {p.provider}
                     </span>
@@ -444,20 +464,20 @@ export function OverviewPage() {
                 <AreaChart data={tokenSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="ovIn" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00A3FE" stopOpacity={0.38} />
-                      <stop offset="95%" stopColor="#00A3FE" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={themePalette.primary} stopOpacity={0.38} />
+                      <stop offset="95%" stopColor={themePalette.primary} stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="ovOut" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#FF2E88" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#FF2E88" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={themePalette.secondary} stopOpacity={0.32} />
+                      <stop offset="95%" stopColor={themePalette.secondary} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="label" tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }} axisLine={false} tickLine={false} />
                   <YAxis tickFormatter={formatCompactNumber} tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }} axisLine={false} tickLine={false} width={54} />
                   <Tooltip content={<ChartTooltip valueFormatter={(v) => `${formatCompactNumber(v)} tok`} />} />
-                  <Area type="monotone" dataKey="inputTokens" name="Input Tokens" stroke="#00A3FE" strokeWidth={2} fill="url(#ovIn)" />
-                  <Area type="monotone" dataKey="outputTokens" name="Output Tokens" stroke="#FF2E88" strokeWidth={2} fill="url(#ovOut)" />
+                  <Area type="monotone" dataKey="inputTokens" name="Input Tokens" stroke={themePalette.primary} strokeWidth={2} fill="url(#ovIn)" />
+                  <Area type="monotone" dataKey="outputTokens" name="Output Tokens" stroke={themePalette.secondary} strokeWidth={2} fill="url(#ovOut)" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -474,21 +494,21 @@ export function OverviewPage() {
           interactive
         >
           <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3">
+            <div className="rounded-xl border border-white/10 bg-white/[0.035] p-3 backdrop-blur-md">
               <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Uptime</p>
               <p className="mt-1 font-mono text-sm font-bold text-[#4ADE80] tabular-nums">
                 {formatPercent(systemHealth.uptimePercent, 2)}
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3">
+            <div className="rounded-xl border border-white/10 bg-white/[0.035] p-3 backdrop-blur-md">
               <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Latency</p>
               <p className="mt-1 font-mono text-sm font-bold text-white tabular-nums">
                 {formatLatency(systemHealth.avgLatencyMs)}
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-3">
+            <div className="rounded-xl border border-white/10 bg-white/[0.035] p-3 backdrop-blur-md">
               <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Err Rate</p>
-              <p className="mt-1 font-mono text-sm font-bold text-[#FF6EB0] tabular-nums">
+              <p className="mt-1 font-mono text-sm font-bold text-tf-secondary-text tabular-nums">
                 {formatPercent(systemHealth.errorRatePercent, 2)}
               </p>
             </div>
@@ -498,7 +518,7 @@ export function OverviewPage() {
             {systemHealth.services.map((svc) => (
               <div
                 key={svc.name}
-                className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#0A0A0A] px-3 py-2.5"
+                className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 transition-colors hover:border-tf-primary/35 hover:bg-white/[0.05]"
               >
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-white">{svc.name}</p>
@@ -517,7 +537,7 @@ export function OverviewPage() {
           title="Recent Alerts"
           subtitle="Latest incidents reported by backend"
           action={
-            <Link to="/alerts" className="inline-flex items-center gap-1 text-xs font-medium text-[#00A3FE] hover:underline">
+            <Link to="/alerts" className="inline-flex items-center gap-1 text-xs font-medium text-tf-primary hover:underline">
               Open Alerts <ArrowRight className="h-3 w-3" />
             </Link>
           }
@@ -544,7 +564,7 @@ export function OverviewPage() {
         toolbar={
           <Link
             to="/monitoring"
-            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs font-medium text-white transition hover:border-[#00A3FE]/50"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0A] px-3 py-1.5 text-xs font-medium text-white transition hover:border-tf-primary/50"
           >
             View all requests <ArrowRight className="h-3 w-3" />
           </Link>
@@ -579,7 +599,7 @@ export function OverviewPage() {
             <tbody className="divide-y divide-white/8">
               {filteredRequests.map((req) => (
                 <tr key={req.id} className="transition-colors hover:bg-[#171717]">
-                  <td className="px-5 py-3 font-mono text-[#00A3FE]">{req.id}</td>
+                  <td className="px-5 py-3 font-mono text-tf-primary">{req.id}</td>
                   <td className="px-5 py-3">
                     <p className="font-medium text-white">{req.model}</p>
                     <p className="text-[11px] text-[#A1A1AA]">{req.provider}</p>
@@ -592,7 +612,7 @@ export function OverviewPage() {
                     {formatLatency(req.latencyMs)}
                   </td>
                   <td className="px-5 py-3 text-right font-mono text-white tabular-nums">
-                    {formatCurrency(req.cost, kpis.currency, 6)}
+                    {req.cost > 0 ? formatCurrency(req.cost, kpis.currency, 6) : '—'}
                   </td>
                   <td className="px-5 py-3">
                     <RequestStatusBadge status={req.status} />

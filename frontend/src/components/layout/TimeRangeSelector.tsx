@@ -37,7 +37,7 @@ export function TimeRangeSelector({
               className={cn(
                 'rounded-lg px-2.5 py-1 font-mono text-[11px] font-medium transition',
                 active
-                  ? 'bg-[#00A3FE] text-white shadow-[0_0_14px_-4px_rgba(0,163,254,0.8)]'
+                  ? 'bg-tf-primary text-white shadow-[0_0_16px_-4px_var(--tf-accent-glow)]'
                   : 'text-[#A1A1AA] hover:text-white',
               )}
             >
@@ -53,7 +53,7 @@ export function TimeRangeSelector({
           onClick={onRefresh}
           disabled={isRefreshing}
           aria-label="Refresh telemetry data"
-          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-white/12 bg-[#0A0A0A] text-[#A1A1AA] transition hover:border-[#00A3FE]/60 hover:text-[#00A3FE] disabled:opacity-60"
+          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-white/12 bg-[#0A0A0A] text-[#A1A1AA] transition hover:border-tf-primary/60 hover:text-tf-primary disabled:opacity-60"
         >
           <RefreshCw className={cn('h-3.5 w-3.5', isRefreshing && 'animate-spin')} />
         </button>

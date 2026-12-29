@@ -48,31 +48,32 @@ export function Sidebar({
       icon: Radio,
       label: 'Live Mode',
       detail: 'Health check pending',
-      color: 'text-[#00A3FE]',
-      bg: 'bg-[#00A3FE]/10 border-[#00A3FE]/30',
+      color: 'text-tf-primary',
+      bg: 'bg-tf-primary/10 border-tf-primary/35',
     },
     disconnected: {
       icon: WifiOff,
       label: 'Disconnected',
       detail: 'Backend unreachable',
-      color: 'text-[#FF2E88]',
-      bg: 'bg-[#FF2E88]/10 border-[#FF2E88]/35',
+      color: 'text-tf-secondary-text',
+      bg: 'bg-tf-secondary/10 border-tf-secondary/35',
     },
   }[connectionState];
 
   const StatusIcon = statusMeta.icon;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col border-r border-white/10 bg-[#0A0A0A]">
+    <div className="tf-sidebar-glass relative flex h-full flex-col">
+      <div className="tf-accent-line absolute inset-x-0 top-0 h-[2px] opacity-80" />
       {/* Brand header */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/8 px-5">
         <NavLink to="/" onClick={onCloseMobile} className="group flex items-center gap-3">
-          <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#00A3FE] to-[#FF2E88] shadow-[0_0_24px_-6px_rgba(0,163,254,0.75)] transition-transform group-hover:scale-105">
+          <div className="tf-brand-mark relative flex h-9 w-9 items-center justify-center rounded-xl transition-transform group-hover:scale-105">
             <Zap className="h-5 w-5 text-white" strokeWidth={2.4} />
           </div>
           <div className="leading-tight">
             <span className="block text-[15px] font-bold tracking-[0.08em] text-white">
-              TOKEN<span className="text-[#00A3FE]">FUSE</span>
+              TOKEN<span className="text-tf-primary">FUSE</span>
             </span>
             <span className="block text-[10px] font-medium uppercase tracking-widest text-[#A1A1AA]">
               AI Gateway
@@ -114,7 +115,7 @@ export function Sidebar({
                 cn(
                   'group relative flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150',
                   isActive
-                    ? 'border border-[#00A3FE]/40 bg-gradient-to-r from-[#00A3FE]/18 via-[#00A3FE]/8 to-transparent text-white shadow-[0_0_20px_-10px_rgba(0,163,254,0.8)]'
+                    ? 'tf-nav-active border'
                     : 'border border-transparent text-[#A1A1AA] hover:bg-[#171717] hover:text-white',
                 )
               }
@@ -122,12 +123,12 @@ export function Sidebar({
               {({ isActive }) => (
                 <>
                   {isActive && (
-                    <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-gradient-to-b from-[#00A3FE] to-[#FF2E88]" />
+                    <span className="tf-nav-indicator absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full" />
                   )}
                   <Icon
                     className={cn(
                       'h-4 w-4 shrink-0 transition-colors',
-                      isActive ? 'text-[#00A3FE]' : 'text-[#A1A1AA] group-hover:text-[#00A3FE]',
+                      isActive ? 'text-tf-primary' : 'text-[#A1A1AA] group-hover:text-tf-primary',
                     )}
                     aria-hidden="true"
                   />
@@ -137,8 +138,8 @@ export function Sidebar({
                       className={cn(
                         'ml-auto rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums',
                         item.badgeKey === 'loops'
-                          ? 'border border-[#FF2E88]/40 bg-[#FF2E88]/15 text-[#FF6EB0]'
-                          : 'border border-[#00A3FE]/40 bg-[#00A3FE]/15 text-[#7DD3FC]',
+                          ? 'border border-tf-secondary/40 bg-tf-secondary/15 text-tf-secondary-text'
+                          : 'border border-tf-primary/40 bg-tf-primary/15 text-tf-text',
                       )}
                     >
                       {badgeCount}

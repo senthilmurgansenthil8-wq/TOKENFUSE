@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Info, Search, X } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { TopNavbar } from './TopNavbar';
 import { TimeRangeSelector } from './TimeRangeSelector';
+import { HolographicBackground } from './HolographicBackground';
+import { GlobalSearchBox } from './GlobalSearchBox';
 import { NAV_ITEMS } from './navItems';
 import { useAppState } from '@/hooks/useAppState';
 import { useAlerts, useLoops } from '@/hooks/useTelemetry';
@@ -22,8 +24,6 @@ export function DashboardLayout() {
     preferences,
     alertOverrides,
     loopStatusOverrides,
-    globalSearch,
-    setGlobalSearch,
   } = useAppState();
 
   const alertsQuery = useAlerts();
@@ -58,7 +58,9 @@ export function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#000000] text-white">
+    <div className="relative min-h-screen text-white">
+      <HolographicBackground />
+
       <Sidebar
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
@@ -66,7 +68,7 @@ export function DashboardLayout() {
         activeLoopsCount={activeLoopsCount}
       />
 
-      <div className="flex min-h-screen flex-col lg:pl-64">
+      <div className="relative z-10 flex min-h-screen flex-col lg:pl-64">
         <TopNavbar
           pageTitle={currentNav.label}
           onOpenMobileMenu={() => setMobileOpen(true)}
@@ -96,34 +98,15 @@ export function DashboardLayout() {
           )}
 
           {/* Mobile search input */}
-          <div className="relative md:hidden">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#A1A1AA]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Search models, providers, alerts…"
-              aria-label="Search dashboard"
-              className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] py-2 pl-9 pr-8 text-xs text-white placeholder:text-zinc-500"
-            />
-            {globalSearch && (
-              <button
-                type="button"
-                onClick={() => setGlobalSearch('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1A1AA]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+          <GlobalSearchBox className="md:hidden" />
 
           {/* Page header + time range */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="tf-surface tf-hud-corners flex flex-col gap-4 rounded-2xl px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
+              <p className="mb-1 inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-tf-primary">
+                <span className="tf-live-dot h-1.5 w-1.5 rounded-full bg-tf-primary" />
+                TOKENFUSE // AI COMMAND CENTER
+              </p>
               <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
                 {currentNav.label}
               </h1>
@@ -135,7 +118,7 @@ export function DashboardLayout() {
             )}
           </div>
 
-          <div className="tf-fade-in">
+          <div key={location.pathname} className="tf-fade-in">
             <Outlet />
           </div>
         </main>

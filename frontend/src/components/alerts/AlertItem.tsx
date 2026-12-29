@@ -5,10 +5,10 @@ import { formatRelativeTime, formatTimestamp } from '@/utils/format';
 import type { AlertSeverity, SystemAlert } from '@/types/api';
 
 const BORDER_BY_SEVERITY: Record<AlertSeverity, string> = {
-  critical: 'border-l-[#FF2E88]',
+  critical: 'border-l-tf-secondary',
   high: 'border-l-[#F59E0B]',
-  medium: 'border-l-[#00A3FE]',
-  low: 'border-l-[#00A3FE]',
+  medium: 'border-l-tf-primary',
+  low: 'border-l-tf-soft',
 };
 
 interface AlertItemProps {
@@ -27,9 +27,9 @@ export function AlertItem({
   return (
     <article
       className={cn(
-        'rounded-xl border border-l-2 border-slate-700/40 bg-[#0A0A0A]/85 transition-colors hover:border-slate-600/60',
+        'rounded-xl border border-l-2 border-white/10 bg-white/[0.03] backdrop-blur-md transition-colors hover:border-white/20 hover:bg-white/[0.05]',
         BORDER_BY_SEVERITY[alert.severity],
-        !alert.read && 'bg-[#171717]/95',
+        !alert.read && 'bg-tf-primary/[0.07] border-white/15',
         compact ? 'p-3' : 'p-4',
       )}
     >
@@ -38,7 +38,7 @@ export function AlertItem({
           <div className="flex flex-wrap items-center gap-2">
             {!alert.read && (
               <span
-                className="h-2 w-2 rounded-full bg-[#00A3FE]"
+                className="h-2 w-2 rounded-full bg-tf-primary"
                 title="Unread alert"
                 aria-label="Unread"
               />
@@ -95,7 +95,7 @@ export function AlertItem({
               <button
                 type="button"
                 onClick={() => onToggleRead(alert.id)}
-                className="rounded-lg border border-slate-700/70 bg-slate-800/50 px-2.5 py-1 text-[11px] font-medium text-[#FFFFFF] transition hover:border-[#00A3FE]/50 hover:bg-[#00A3FE]/15"
+                className="rounded-lg border border-slate-700/70 bg-slate-800/50 px-2.5 py-1 text-[11px] font-medium text-[#FFFFFF] transition hover:border-tf-primary/50 hover:bg-tf-primary/15"
               >
                 Mark {alert.read ? 'unread' : 'read'}
               </button>

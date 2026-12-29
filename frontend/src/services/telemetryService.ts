@@ -109,6 +109,15 @@ function mapStatus(status: string): RequestStatus {
   return 'failed';
 }
 
+function sortRecordsNewestFirst(records: BackendUsageRecord[]): BackendUsageRecord[] {
+  return [...records].sort((a, b) => {
+    const ta = new Date(a.started_at).getTime();
+    const tb = new Date(b.started_at).getTime();
+    if (!Number.isNaN(ta) && !Number.isNaN(tb)) return tb - ta;
+    return b.started_at.localeCompare(a.started_at);
+  });
+}
+
 function toRequestLog(r: BackendUsageRecord): ApiRequestLog {
   return {
     id: r.request_id,
@@ -212,6 +221,207 @@ export async function fetchRawBudget(): Promise<BackendBudgetOverviewResponse> {
   return res.data;
 }
 
+export interface DiscoveredModel {
+  id: string;
+  model: string;
+  provider: string;
+  available: boolean;
+  availability_reason: string;
+  is_mock: boolean;
+  max_tokens_ceiling: number;
+  pricing: {
+    input_per_million_usd: string;
+    output_per_million_usd: string;
+    currency: string;
+    is_simulated: boolean;
+    label: string;
+  } | null;
+}
+
+export interface ModelCatalogResponse {
+  total: number;
+  available_count: number;
+  models: DiscoveredModel[];
+  source: string;
+}
+
+export async function fetchModelsCatalog(): Promise<ModelCatalogResponse> {
+  const res = await apiClient.get<ModelCatalogResponse>(API_ENDPOINTS.models);
+  return res.data;
+}
+
+export interface BackendProtectionResponse {
+  status: 'active' | 'inactive' | 'warning';
+  verified: boolean;
+  circuit_breaker_state: string;
+  circuit_breaker_failures: number;
+  current_requests_per_minute: number;
+  config: {
+    enabled: boolean;
+    max_requests_per_minute: number;
+    max_tokens_per_request: number;
+    abnormal_spike_multiplier: number;
+    updated_at: string;
+  };
+  policies: Array<{
+    id: string;
+    name: string;
+    enabled: boolean;
+    threshold: string;
+    action: string;
+    description: string;
+  }>;
+  totals: {
+    total_events: number;
+    blocked_events: number;
+    warned_events: number;
+    active_policies: number;
+    total_policies: number;
+  };
+  events: Array<{
+    event_id: string;
+    request_id: string;
+    policy: string;
+    action: string;
+    severity: string;
+    model: string;
+    provider: string;
+    agent_id: string;
+    task_id: string;
+    reason: string;
+    created_at: string;
+  }>;
+}
+
+export async function fetchProtectionStatus(): Promise<BackendProtectionResponse> {
+  const res = await apiClient.get<BackendProtectionResponse>(API_ENDPOINTS.protection);
+  return res.data;
+}
+
+export async function updateProtectionConfig(cfg: {
+  enabled: boolean;
+  max_requests_per_minute: number;
+  max_tokens_per_request: number;
+  abnormal_spike_multiplier: number;
+}): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.protectionConfig, cfg);
+}
+
+export async function resetBackendCircuitBreaker(): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.protectionResetBreaker);
+}
+
+export async function updateBudgetConfig(cfg: {
+  request_token_limit: number;
+  task_token_limit: number;
+  agent_token_limit: number;
+  global_token_limit: number;
+}): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.budgetConfig, cfg);
+}
+
+export interface BudgetHistoryEntry {
+  event_id: string;
+  event_type: string;
+  scope: string;
+  consumed_tokens: number;
+  limit_tokens: number;
+  utilization_pct: number;
+  detail: string;
+  created_at: string;
+}
+
+export async function fetchBudgetHistory(): Promise<{ total: number; events: BudgetHistoryEntry[] }> {
+  const res = await apiClient.get<{ total: number; events: BudgetHistoryEntry[] }>(API_ENDPOINTS.budgetHistory);
+  return res.data;
+}
+
+export interface PricingEntryItem {
+  model: string;
+  provider: string;
+  input_per_million: string;
+  output_per_million: string;
+  currency: string;
+  is_simulated: boolean;
+  label: string;
+  updated_at: string;
+}
+
+export interface BackendCostAnalyticsResponse {
+  currency: string;
+  cost_basis: 'estimated' | 'simulated' | 'unpriced';
+  is_estimated: boolean;
+  totals: { input_cost_usd: string; output_cost_usd: string; total_cost_usd: string };
+  pricing: PricingEntryItem[];
+  daily: Array<{ date: string; input_cost_usd: string; output_cost_usd: string; total_cost_usd: string; tokens: number }>;
+  monthly: Array<{ month: string; input_cost_usd: string; output_cost_usd: string; total_cost_usd: string; tokens: number }>;
+  by_provider: Array<{ provider: string; input_cost_usd: string; output_cost_usd: string; total_cost_usd: string; tokens: number; requests: number }>;
+  by_model: Array<{ model: string; provider: string; input_cost_usd: string; output_cost_usd: string; total_cost_usd: string; tokens: number; requests: number; cost_status: string }>;
+  note: string;
+}
+
+export async function fetchBackendCostAnalytics(): Promise<BackendCostAnalyticsResponse> {
+  const res = await apiClient.get<BackendCostAnalyticsResponse>(API_ENDPOINTS.analyticsCosts);
+  return res.data;
+}
+
+export async function saveModelPricing(entry: {
+  model: string;
+  provider: string;
+  input_per_million_usd: string;
+  output_per_million_usd: string;
+  label: string;
+}): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.analyticsPricing, entry);
+}
+
+export async function updateLoopConfig(cfg: {
+  threshold: number;
+  window_seconds: number;
+  failure_threshold: number;
+}): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.loopsConfig, cfg);
+}
+
+export async function markAllAlertsReadOnBackend(): Promise<void> {
+  await apiClient.post(API_ENDPOINTS.alertsMarkAllRead);
+}
+
+export interface BackendComparisonResponse {
+  has_real_data: boolean;
+  note: string;
+  summary: {
+    total_runs: number;
+    original_tokens: number;
+    optimized_tokens: number;
+    tokens_saved: number;
+    token_savings_pct: number;
+    original_avg_latency_ms: number;
+    optimized_avg_latency_ms: number;
+    estimated_cost_saved_usd: string;
+  };
+  runs: Array<{
+    run_id: string;
+    request_id: string;
+    model: string;
+    provider: string;
+    original_tokens: number;
+    optimized_tokens: number;
+    tokens_saved: number;
+    original_latency_ms: number;
+    optimized_latency_ms: number;
+    estimated_cost_saved_usd: string;
+    status: string;
+    rationale: string[];
+    created_at: string;
+  }>;
+}
+
+export async function fetchBackendComparison(): Promise<BackendComparisonResponse> {
+  const res = await apiClient.get<BackendComparisonResponse>(API_ENDPOINTS.comparison);
+  return res.data;
+}
+
 export const telemetryService = {
   async getSummary(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<DashboardSummaryResponse>> {
     if (useMock) return mockDelay(() => getMockSummary(range));
@@ -224,7 +434,7 @@ export const telemetryService = {
     ]);
 
     const s = summaryRes.data;
-    const records = usageRes.data.records;
+    const records = sortRecordsNewestFirst(usageRes.data.records);
     const series = buildHourlySeries(records);
     const { byProvider } = buildModelAndProvider(providersRes.data);
     const totalCost = Number.parseFloat(s.cost_summary.total_cost_usd) || 0;
@@ -333,50 +543,77 @@ export const telemetryService = {
   async getCostAnalytics(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<CostAnalyticsResponse>> {
     if (useMock) return mockDelay(() => getMockCostAnalytics(range));
 
-    const [summaryRes, usageRes, providersRes, budgetRes] = await Promise.all([
-      apiClient.get<BackendUsageSummaryResponse>(API_ENDPOINTS.usageSummary),
+    const [costRes, usageRes, budgetRes, summaryRes] = await Promise.all([
+      fetchBackendCostAnalytics(),
       apiClient.get<BackendUsageListResponse>(API_ENDPOINTS.usage, { params: { page: 1, page_size: 200 } }),
-      apiClient.get<BackendUsageByProviderResponse>(API_ENDPOINTS.usageProviders),
       fetchRawBudget(),
+      apiClient.get<BackendUsageSummaryResponse>(API_ENDPOINTS.usageSummary),
     ]);
 
     const s = summaryRes.data;
-    const totalCost = Number.parseFloat(s.cost_summary.total_cost_usd) || 0;
-    const inputCost = Number.parseFloat(s.cost_summary.input_cost_usd) || 0;
-    const outputCost = Number.parseFloat(s.cost_summary.output_cost_usd) || 0;
+    const totalCost = Number.parseFloat(costRes.totals.total_cost_usd) || 0;
+    const inputCost = Number.parseFloat(costRes.totals.input_cost_usd) || 0;
+    const outputCost = Number.parseFloat(costRes.totals.output_cost_usd) || 0;
     const series = buildHourlySeries(usageRes.data.records);
-    const { byModel, byProvider } = buildModelAndProvider(providersRes.data);
     const gb = budgetRes.global_budget;
+    const totalTok = s.total_tokens || 1;
+
+    const byProvider = costRes.by_provider.map((p) => ({
+      provider: p.provider,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: p.tokens,
+      requests: p.requests,
+      cost: Number.parseFloat(p.total_cost_usd) || 0,
+      avgLatencyMs: 0,
+      status: 'healthy' as const,
+      sharePercent: Number(((p.tokens / totalTok) * 100).toFixed(1)),
+    }));
+    const byModel = costRes.by_model.map((m) => ({
+      model: m.model,
+      provider: m.provider,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: m.tokens,
+      requests: m.requests,
+      cost: Number.parseFloat(m.total_cost_usd) || 0,
+      avgLatencyMs: 0,
+      errorRatePercent: 0,
+      sharePercent: Number(((m.tokens / totalTok) * 100).toFixed(1)),
+    }));
 
     return {
       data: {
         currency: 'USD',
         totals: {
           totalExpenditure: totalCost,
-          dailyExpenditure: totalCost,
-          monthlyExpenditure: totalCost,
+          dailyExpenditure: costRes.daily.length
+            ? Number.parseFloat(costRes.daily[costRes.daily.length - 1].total_cost_usd) || 0
+            : totalCost,
+          monthlyExpenditure: costRes.monthly.length
+            ? Number.parseFloat(costRes.monthly[costRes.monthly.length - 1].total_cost_usd) || 0
+            : totalCost,
           projectedMonthlyExpenditure: totalCost,
           monthlyBudget: 0,
           budgetUtilizationPercent: gb.utilization_pct,
           costPerThousandTokens: s.total_tokens ? Number(((totalCost / s.total_tokens) * 1000).toFixed(6)) : 0,
         },
-        pricingNote: s.cost_summary.is_simulated
-          ? 'Backend-reported SIMULATED USD cost (mock provider active — not real billing). Budget limit is tracked in tokens on /budget.'
-          : 'Authoritative backend-reported cost summary. Budget limit is tracked in tokens on /budget.',
+        pricingNote: `${costRes.cost_basis.toUpperCase()}: ${costRes.note}`,
         series,
         byProvider,
         byModel,
         breakdown: totalCost > 0
           ? [
-              { category: 'Prompt Input Cost', amount: inputCost, sharePercent: Number(((inputCost / totalCost) * 100).toFixed(1)) },
-              { category: 'Completion Output Cost', amount: outputCost, sharePercent: Number(((outputCost / totalCost) * 100).toFixed(1)) },
+              { category: 'Prompt Input Cost (Estimated)', amount: inputCost, sharePercent: Number(((inputCost / totalCost) * 100).toFixed(1)) },
+              { category: 'Completion Output Cost (Estimated)', amount: outputCost, sharePercent: Number(((outputCost / totalCost) * 100).toFixed(1)) },
             ]
           : [],
       },
       meta: {
-        source: s.cost_summary.is_simulated ? 'mock' : 'live',
+        source: costRes.cost_basis === 'simulated' ? 'mock' : 'live',
         generatedAt: new Date().toISOString(),
         timeRange: range,
+        note: costRes.note,
       },
     };
   },
@@ -388,7 +625,7 @@ export const telemetryService = {
       apiClient.get<BackendUsageListResponse>(API_ENDPOINTS.usage, { params: { page: 1, page_size: 200 } }),
       apiClient.get<BackendUsageSummaryResponse>(API_ENDPOINTS.usageSummary),
     ]);
-    const logs = usageRes.data.records.map(toRequestLog);
+    const logs = sortRecordsNewestFirst(usageRes.data.records).map(toRequestLog);
     const latencies = logs.map((l) => l.latencyMs).filter((ms) => ms > 0).sort((a, b) => a - b);
     const avgLatencyMs = latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : 0;
     const p95LatencyMs = latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))] : 0;
@@ -421,52 +658,135 @@ export const telemetryService = {
 
   async getLoops(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<LoopsResponse>> {
     if (useMock) return mockDelay(() => getMockLoops(range));
-    // Shared backend does not yet expose a GET /api/v1/loops HTTP endpoint.
+    const res = await apiClient.get<{
+      status: string;
+      config: { threshold: number; window_seconds: number; failure_threshold: number };
+      totals: {
+        total_detected: number;
+        active_alerts: number;
+        confirmed_loops: number;
+        suspected_patterns: number;
+        resolved_count: number;
+      };
+      frequency_series: Array<{ label: string; confirmed: number; suspected: number }>;
+      events: Array<{
+        event_id: string;
+        signature_hash: string;
+        action_id: string;
+        outcome: string;
+        model: string;
+        provider: string;
+        agent_id: string;
+        task_id: string;
+        repetition_count: number;
+        confidence: number;
+        severity: 'confirmed' | 'suspected';
+        status: 'active' | 'investigating' | 'resolved';
+        reason: string;
+        recommended_action: string;
+        detected_at: string;
+      }>;
+    }>(API_ENDPOINTS.loops);
+    const body = res.data;
     return {
       data: {
         totals: {
-          totalDetected: 0,
-          activeAlerts: 0,
-          confirmedLoops: 0,
-          suspectedPatterns: 0,
-          resolvedCount: 0,
+          totalDetected: body.totals.total_detected,
+          activeAlerts: body.totals.active_alerts,
+          confirmedLoops: body.totals.confirmed_loops,
+          suspectedPatterns: body.totals.suspected_patterns,
+          resolvedCount: body.totals.resolved_count,
           totalWastedTokens: 0,
           totalWastedCost: 0,
         },
-        frequencySeries: [],
-        events: [],
+        frequencySeries: body.frequency_series,
+        events: body.events.map((e) => ({
+          id: e.event_id,
+          detectedAt: e.detected_at,
+          lastSeenAt: e.detected_at,
+          classification: e.severity === 'confirmed' ? 'confirmed_loop' : 'suspected_pattern',
+          severity: e.severity === 'confirmed' ? 'critical' : 'medium',
+          status: e.status,
+          provider: e.provider,
+          model: e.model,
+          endpoint: API_ENDPOINTS.chat,
+          clientApp: `${e.agent_id}/${e.task_id}`,
+          signature: `${e.action_id} (${e.signature_hash})`,
+          repeatCount: e.repetition_count,
+          windowSeconds: body.config.window_seconds,
+          estimatedWastedTokens: 0,
+          estimatedWastedCost: 0,
+          confidencePercent: Math.round(e.confidence * 100),
+          summary: `${e.reason} (recommended: ${e.recommended_action})`,
+        })),
       },
       meta: {
         source: 'live',
         generatedAt: new Date().toISOString(),
         timeRange: range,
-        note: 'Data unavailable – Loop Detection HTTP read API is pending on backend.',
+        note: `Connected to live GET /api/v1/loops (threshold=${body.config.threshold}, window=${body.config.window_seconds}s, failure_threshold=${body.config.failure_threshold}).`,
       },
     };
   },
 
   async getAlerts(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<AlertsResponse>> {
     if (useMock) return mockDelay(() => getMockAlerts(range));
-    // Shared backend does not yet expose a GET /api/v1/alerts HTTP endpoint.
+    const res = await apiClient.get<{
+      totals: { total: number; unread: number; critical: number; high: number; medium: number; low: number };
+      alerts: Array<{
+        alert_id: string;
+        category: string;
+        severity: 'critical' | 'high' | 'medium' | 'low';
+        title: string;
+        description: string;
+        source: string;
+        read: boolean;
+        acknowledged: boolean;
+        occurrence_count: number;
+        created_at: string;
+        updated_at: string;
+      }>;
+    }>(API_ENDPOINTS.alerts);
+    const body = res.data;
+    const catMap: Record<string, 'tokens' | 'cost' | 'loop' | 'latency' | 'provider' | 'system'> = {
+      token: 'tokens',
+      budget: 'cost',
+      loop: 'loop',
+      protection: 'system',
+    };
     return {
       data: {
-        totals: { total: 0, unread: 0, critical: 0, high: 0, medium: 0, low: 0 },
-        alerts: [],
+        totals: body.totals,
+        alerts: body.alerts.map((a) => ({
+          id: a.alert_id,
+          title: a.occurrence_count > 1 ? `${a.title} (×${a.occurrence_count})` : a.title,
+          description: a.description,
+          severity: a.severity,
+          category: catMap[a.category] ?? 'system',
+          source: a.source,
+          timestamp: a.updated_at,
+          read: a.read,
+          acknowledged: a.acknowledged,
+        })),
       },
       meta: {
         source: 'live',
         generatedAt: new Date().toISOString(),
         timeRange: range,
-        note: 'Data unavailable – System Alerts HTTP API is pending on backend.',
+        note: 'Connected to live GET /api/v1/alerts (deduplicated SQLite alert store).',
       },
     };
   },
 
-  async updateLoopStatus(_loopId: string, _status: 'active' | 'investigating' | 'resolved', _useMock: boolean): Promise<{ synced: boolean }> {
-    return { synced: false };
+  async updateLoopStatus(loopId: string, status: 'active' | 'investigating' | 'resolved', useMock: boolean): Promise<{ synced: boolean }> {
+    if (useMock) return { synced: false };
+    await apiClient.post(`${API_ENDPOINTS.loops}/${encodeURIComponent(loopId)}/status`, { status });
+    return { synced: true };
   },
 
-  async updateAlertFlags(_alertId: string, _patch: { read?: boolean; acknowledged?: boolean }, _useMock: boolean): Promise<{ synced: boolean }> {
-    return { synced: false };
+  async updateAlertFlags(alertId: string, patch: { read?: boolean; acknowledged?: boolean }, useMock: boolean): Promise<{ synced: boolean }> {
+    if (useMock) return { synced: false };
+    await apiClient.post(`${API_ENDPOINTS.alerts}/${encodeURIComponent(alertId)}`, patch);
+    return { synced: true };
   },
 };

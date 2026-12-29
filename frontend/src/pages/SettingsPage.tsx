@@ -22,6 +22,7 @@ import { hasSessionApiToken, setSessionApiToken } from '@/services/apiClient';
 import { ENV_CONFIG } from '@/services/config';
 import { validateApiBaseUrl } from '@/utils/comparison';
 import { formatTimestamp } from '@/utils/format';
+import { THEME_LIST } from '@/utils/theme';
 import { cn } from '@/utils/cn';
 import type { TimeRange } from '@/types/api';
 
@@ -49,7 +50,7 @@ function ToggleRow({
         onClick={() => onChange(!checked)}
         className={cn(
           'relative h-6 w-11 shrink-0 rounded-full border transition-colors',
-          checked ? 'border-[#00A3FE]/60 bg-[#00A3FE]' : 'border-slate-600 bg-slate-800',
+          checked ? 'border-tf-primary/60 bg-tf-primary' : 'border-slate-600 bg-slate-800',
         )}
       >
         <span
@@ -162,7 +163,7 @@ export function SettingsPage() {
             'fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-xl border bg-[#0A0A0A] px-4 py-2.5 text-xs font-medium shadow-2xl shadow-black/75',
             toast.kind === 'success'
               ? 'border-[#22C55E]/40 text-[#4ADE80]'
-              : 'border-[#FF2E88]/40 text-[#FF6EB0]',
+              : 'border-tf-secondary/40 text-tf-secondary-text',
           )}
         >
           {toast.kind === 'success' ? (
@@ -188,7 +189,7 @@ export function SettingsPage() {
         <SurfaceCard
           title="Profile Settings"
           subtitle="Displayed in the dashboard navigation bar and workspace header"
-          action={<User className="h-4 w-4 text-[#38BDF8]" />}
+          action={<User className="h-4 w-4 text-tf-soft" />}
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5 text-xs">
@@ -202,12 +203,12 @@ export function SettingsPage() {
                 }}
                 aria-invalid={Boolean(errors.displayName)}
                 className={cn(
-                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-[#00A3FE]/60',
-                  errors.displayName ? 'border-[#FF2E88]' : 'border-slate-700/60',
+                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-tf-primary/60',
+                  errors.displayName ? 'border-tf-secondary' : 'border-slate-700/60',
                 )}
               />
               {errors.displayName && (
-                <p className="text-[11px] text-[#FF6EB0]">{errors.displayName}</p>
+                <p className="text-[11px] text-tf-secondary-text">{errors.displayName}</p>
               )}
             </label>
 
@@ -222,11 +223,11 @@ export function SettingsPage() {
                 }}
                 aria-invalid={Boolean(errors.email)}
                 className={cn(
-                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-[#00A3FE]/60',
-                  errors.email ? 'border-[#FF2E88]' : 'border-slate-700/60',
+                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-tf-primary/60',
+                  errors.email ? 'border-tf-secondary' : 'border-slate-700/60',
                 )}
               />
-              {errors.email && <p className="text-[11px] text-[#FF6EB0]">{errors.email}</p>}
+              {errors.email && <p className="text-[11px] text-tf-secondary-text">{errors.email}</p>}
             </label>
 
             <label className="block space-y-1.5 text-xs">
@@ -235,7 +236,7 @@ export function SettingsPage() {
                 type="text"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
-                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-[#00A3FE]/60"
+                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-tf-primary/60"
               />
             </label>
 
@@ -245,7 +246,7 @@ export function SettingsPage() {
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-[#00A3FE]/60"
+                className="w-full rounded-xl border border-slate-700/60 bg-[#0A0A0A] px-3 py-2 text-xs text-[#FFFFFF] focus:border-tf-primary/60"
               />
             </label>
           </div>
@@ -293,12 +294,12 @@ export function SettingsPage() {
                 placeholder="http://localhost:8000"
                 aria-invalid={Boolean(errors.apiBaseUrl)}
                 className={cn(
-                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF] focus:border-[#00A3FE]/60',
-                  errors.apiBaseUrl ? 'border-[#FF2E88]' : 'border-slate-700/60',
+                  'w-full rounded-xl border bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-[#FFFFFF] focus:border-tf-primary/60',
+                  errors.apiBaseUrl ? 'border-tf-secondary' : 'border-slate-700/60',
                 )}
               />
               {errors.apiBaseUrl ? (
-                <p className="text-[11px] text-[#FF6EB0]">{errors.apiBaseUrl}</p>
+                <p className="text-[11px] text-tf-secondary-text">{errors.apiBaseUrl}</p>
               ) : (
                 <p className="text-[10px] text-slate-500">
                   Active URL: <code className="text-[#A1A1AA]">{effectiveUrl}</code> (FastAPI default:{' '}
@@ -403,7 +404,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => void checkBackendConnection()}
                 disabled={isCheckingBackend}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#00A3FE]/45 bg-[#00A3FE]/15 px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition hover:bg-[#00A3FE]/25 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl border border-tf-primary/45 bg-tf-primary/15 px-3.5 py-2 text-xs font-medium text-[#FFFFFF] transition hover:bg-tf-primary/25 disabled:opacity-60"
               >
                 <Radio className={cn('h-3.5 w-3.5', isCheckingBackend && 'animate-pulse')} />
                 {isCheckingBackend ? 'Checking GET /health…' : 'Check Backend Health'}
@@ -423,14 +424,14 @@ export function SettingsPage() {
                   'rounded-xl border p-3.5 text-xs',
                   lastHealthCheck.reachable
                     ? 'border-[#22C55E]/30 bg-[#22C55E]/6'
-                    : 'border-[#FF2E88]/35 bg-[#FF2E88]/8',
+                    : 'border-tf-secondary/35 bg-tf-secondary/8',
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span
                     className={cn(
                       'font-semibold',
-                      lastHealthCheck.reachable ? 'text-[#4ADE80]' : 'text-[#FF6EB0]',
+                      lastHealthCheck.reachable ? 'text-[#4ADE80]' : 'text-tf-secondary-text',
                     )}
                   >
                     {lastHealthCheck.reachable
@@ -494,32 +495,47 @@ export function SettingsPage() {
         <SurfaceCard
           title="Theme & Dashboard Preferences"
           subtitle="Personalize accent color, card density, and polling cadence"
-          action={<Palette className="h-4 w-4 text-[#00A3FE]" />}
+          action={<Palette className="h-4 w-4 text-tf-primary" />}
         >
           <div className="space-y-4">
             <div className="space-y-2 text-xs">
               <p className="font-medium text-[#A1A1AA]">Accent Palette</p>
-              <div className="grid grid-cols-3 gap-2.5">
-                {([
-                  { id: 'purple', label: 'Neon Blue', swatch: 'bg-[#00A3FE]' },
-                  { id: 'cyan', label: 'Dual Blue/Rose', swatch: 'bg-gradient-to-r from-[#00A3FE] to-[#FF2E88]' },
-                  { id: 'emerald', label: 'Neon Rose', swatch: 'bg-[#FF2E88]' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => updatePreferences({ accentTheme: opt.id })}
-                    className={cn(
-                      'flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition',
-                      preferences.accentTheme === opt.id
-                        ? 'border-[#00A3FE] bg-[#00A3FE]/15 text-[#FFFFFF]'
-                        : 'border-slate-700/50 bg-[#0A0A0A] text-[#A1A1AA] hover:text-[#FFFFFF]',
-                    )}
-                  >
-                    <span className={cn('h-3.5 w-3.5 rounded-full', opt.swatch)} />
-                    <span className="text-[11px] font-medium">{opt.label}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {THEME_LIST.map((opt) => {
+                  const isActive = preferences.accentTheme === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        updatePreferences({ accentTheme: opt.id });
+                        showToast('success', `${opt.label} theme applied immediately.`);
+                      }}
+                      className={cn(
+                        'flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition',
+                        isActive
+                          ? 'border-tf-primary bg-tf-primary/15 text-[#FFFFFF] shadow-[0_0_20px_-10px_var(--tf-accent-glow)]'
+                          : 'border-white/10 bg-[#0A0A0A] text-[#A1A1AA] hover:border-white/25 hover:text-[#FFFFFF]',
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span
+                          className="h-4 w-7 rounded-full border border-white/15"
+                          style={{ background: opt.swatchStyle }}
+                          aria-hidden="true"
+                        />
+                        {isActive && (
+                          <Check className="h-3.5 w-3.5 text-tf-primary" aria-hidden="true" />
+                        )}
+                      </div>
+                      <span className="text-[11px] font-semibold">{opt.label}</span>
+                      <span className="text-[10px] leading-snug text-[#A1A1AA]">
+                        {opt.description}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -623,10 +639,10 @@ export function SettingsPage() {
                   updatePreferences({ budgetAlertPercent: Number(e.target.value) })
                 }
                 aria-label="Budget alert threshold percentage"
-                className="mt-2.5 w-full accent-[#00A3FE]"
+                className="mt-2.5 w-full accent-[var(--tf-accent-primary)]"
               />
               {errors.budgetAlertPercent && (
-                <p className="mt-1 text-[11px] text-[#FF6EB0]">{errors.budgetAlertPercent}</p>
+                <p className="mt-1 text-[11px] text-tf-secondary-text">{errors.budgetAlertPercent}</p>
               )}
             </div>
 
@@ -653,7 +669,7 @@ export function SettingsPage() {
         <button
           type="button"
           onClick={handleSaveForm}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#00A3FE] to-[#00A3FE] px-5 py-2 text-xs font-semibold text-white shadow-lg shadow-[#00A3FE]/20 transition hover:brightness-110"
+          className="tf-btn-gradient inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-semibold text-white"
         >
           <Save className="h-3.5 w-3.5" />
           Save Settings

@@ -21,7 +21,7 @@ export function ChartTooltip({
   if (!active || !payload || payload.length === 0) return null;
 
   return (
-    <div className="min-w-[164px] rounded-xl border border-[#00A3FE]/35 bg-[#0A0A0A]/95 px-3.5 py-2.5 shadow-2xl shadow-black/80 backdrop-blur-md">
+    <div className="min-w-[168px] rounded-xl border border-tf-primary/45 bg-[rgba(7,11,24,0.88)] px-3.5 py-2.5 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.9),0_0_24px_-8px_var(--tf-accent-glow)] backdrop-blur-xl">
       {label && (
         <p className="mb-2 border-b border-white/10 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA]">
           {label}
@@ -42,7 +42,7 @@ export function ChartTooltip({
               <span className="flex items-center gap-2 text-[#A1A1AA]">
                 <span
                   className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: entry.color ?? '#00A3FE' }}
+                  style={{ backgroundColor: entry.color ?? 'var(--tf-accent-primary)' }}
                 />
                 {name}
               </span>

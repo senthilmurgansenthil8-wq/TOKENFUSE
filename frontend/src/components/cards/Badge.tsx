@@ -11,11 +11,11 @@ import type {
 type BadgeTone = 'purple' | 'cyan' | 'green' | 'orange' | 'red' | 'slate';
 
 const TONE_MAP: Record<BadgeTone, string> = {
-  purple: 'bg-[#00A3FE]/15 text-[#7DD3FC] border-[#00A3FE]/35',
-  cyan: 'bg-[#00A3FE]/12 text-[#00A3FE] border-[#00A3FE]/35',
+  purple: 'bg-tf-primary/15 text-tf-text border-tf-primary/35',
+  cyan: 'bg-tf-primary/12 text-tf-primary border-tf-primary/35',
   green: 'bg-[#22C55E]/12 text-[#4ADE80] border-[#22C55E]/35',
   orange: 'bg-[#F59E0B]/12 text-[#FCD34D] border-[#F59E0B]/35',
-  red: 'bg-[#FF2E88]/15 text-[#FF6EB0] border-[#FF2E88]/40',
+  red: 'bg-tf-secondary/15 text-tf-secondary-text border-tf-secondary/40',
   slate: 'bg-[#171717] text-[#A1A1AA] border-white/12',
 };
 
@@ -31,11 +31,11 @@ export function Badge({
   className?: string;
 }) {
   const dotColor: Record<BadgeTone, string> = {
-    purple: 'bg-[#00A3FE]',
-    cyan: 'bg-[#00A3FE]',
+    purple: 'bg-tf-primary',
+    cyan: 'bg-tf-primary',
     green: 'bg-[#22C55E]',
     orange: 'bg-[#F59E0B]',
-    red: 'bg-[#FF2E88]',
+    red: 'bg-tf-secondary',
     slate: 'bg-[#A1A1AA]',
   };
 

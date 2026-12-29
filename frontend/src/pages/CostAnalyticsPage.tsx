@@ -1,4 +1,7 @@
-import { Calendar, Coins, Info, TrendingUp, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Calendar, Coins, Info, TrendingUp, Wallet } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -24,14 +27,46 @@ import {
 import { CHART_COLORS, ChartFrame } from '@/components/charts/ChartFrame';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { DataTableShell } from '@/components/tables/DataTableShell';
+import { useAppState } from '@/hooks/useAppState';
 import { useCostAnalytics } from '@/hooks/useTelemetry';
+import { saveModelPricing } from '@/services/telemetryService';
 import { formatCompactNumber, formatCurrency, formatPercent } from '@/utils/format';
 
-const PALETTE = ['#00A3FE', '#00A3FE', '#22C55E', '#F59E0B', '#6366F1'];
-
 export function CostAnalyticsPage() {
+  const { themePalette, useMockData } = useAppState();
+  const queryClient = useQueryClient();
+  const palette = themePalette.chartSeries;
   const { data, isLoading, isError, error, refetch } = useCostAnalytics();
   const costData = data?.data;
+  const [pModel, setPModel] = useState('mock-v1');
+  const [pProvider, setPProvider] = useState('mock-provider');
+  const [pInput, setPInput] = useState('0.00');
+  const [pOutput, setPOutput] = useState('0.00');
+  const [pMsg, setPMsg] = useState<string | null>(null);
+
+  const handleSavePricing = async () => {
+    setPMsg(null);
+    const inVal = Number(pInput);
+    const outVal = Number(pOutput);
+    if (!Number.isFinite(inVal) || inVal < 0 || !Number.isFinite(outVal) || outVal < 0) {
+      setPMsg('Pricing rates must be non-negative numbers (USD per 1M tokens).');
+      return;
+    }
+    try {
+      await saveModelPricing({
+        model: pModel.trim(),
+        provider: pProvider.trim(),
+        input_per_million_usd: pInput.trim(),
+        output_per_million_usd: pOutput.trim(),
+        label: inVal === 0 && outVal === 0 ? 'Simulated mock pricing' : 'Configured estimate (not actual invoice)',
+      });
+      setPMsg('Pricing saved to SQLite. Recalculating estimated costs…');
+      void queryClient.invalidateQueries({ queryKey: ['telemetry'] });
+      void refetch();
+    } catch (err) {
+      setPMsg(err instanceof Error ? err.message : 'Failed to save pricing.');
+    }
+  };
 
   if (isLoading) {
     return (
@@ -58,10 +93,10 @@ export function CostAnalyticsPage() {
   const { totals, currency, pricingNote, series, byProvider, byModel, breakdown } = costData;
   const barTone =
     totals.budgetUtilizationPercent >= 90
-      ? 'bg-[#FF2E88]'
+      ? 'bg-tf-secondary'
       : totals.budgetUtilizationPercent >= 75
         ? 'bg-[#F59E0B]'
-        : 'bg-gradient-to-r from-[#00A3FE] to-[#00A3FE]';
+        : 'tf-accent-line';
 
   return (
     <div className="space-y-6">
@@ -93,45 +128,104 @@ export function CostAnalyticsPage() {
           value={formatPercent(totals.budgetUtilizationPercent)}
           icon={Wallet}
           accent={totals.budgetUtilizationPercent >= 75 ? 'orange' : 'green'}
-          footer={`Budget limit: ${formatCurrency(totals.monthlyBudget, currency, 0)} / mo`}
+          footer={
+            totals.monthlyBudget > 0
+              ? `Budget limit: ${formatCurrency(totals.monthlyBudget, currency, 0)} / mo`
+              : 'Token budget tracked on Budget page'
+          }
         />
       </div>
 
       {/* Pricing transparency notice */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-[#00A3FE]/25 bg-[#00A3FE]/8 px-4 py-3 text-xs text-[#7DD3FC]">
+      <div className="flex items-start gap-2.5 rounded-xl border border-tf-primary/25 bg-tf-primary/8 px-4 py-3 text-xs text-tf-text">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <p>{pricingNote}</p>
       </div>
 
+      {/* Configurable provider pricing (live mode) */}
+      {!useMockData && (
+        <SurfaceCard
+          title="Configurable Model Pricing (USD / 1M Tokens)"
+          subtitle="Persisted via POST /api/v1/analytics/pricing — clearly labeled as estimates, never actual invoices"
+        >
+          <div className="flex flex-wrap items-end gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Model</span>
+              <input type="text" value={pModel} onChange={(e) => setPModel(e.target.value)} className="w-32 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Provider</span>
+              <input type="text" value={pProvider} onChange={(e) => setPProvider(e.target.value)} className="w-36 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Input $/1M</span>
+              <input type="number" step="0.01" min={0} value={pInput} onChange={(e) => setPInput(e.target.value)} className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Output $/1M</span>
+              <input type="number" step="0.01" min={0} value={pOutput} onChange={(e) => setPOutput(e.target.value)} className="w-28 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+            </label>
+            <button type="button" onClick={() => void handleSavePricing()} className="tf-btn-primary rounded-lg px-4 py-1.5 text-xs font-medium">
+              Save Pricing
+            </button>
+            {pMsg && <span className="text-[11px] text-tf-text">{pMsg}</span>}
+          </div>
+        </SurfaceCard>
+      )}
+
       {/* Budget progress meter */}
       <SurfaceCard
-        title="Monthly Budget Utilization"
-        subtitle="Backend-reported monthly expenditure vs configured budget ceiling"
+        title="Budget Utilization"
+        subtitle={
+          totals.monthlyBudget > 0
+            ? 'Backend-reported monthly expenditure vs configured budget ceiling'
+            : 'Token Budget Guardian utilization from GET /api/v1/budget (no USD ceiling configured on backend)'
+        }
         action={
-          <Badge tone={totals.budgetUtilizationPercent >= 90 ? 'red' : totals.budgetUtilizationPercent >= 75 ? 'orange' : 'green'} dot>
-            {totals.budgetUtilizationPercent >= 90
-              ? 'Critical Threshold'
-              : totals.budgetUtilizationPercent >= 75
-                ? 'Warning Zone'
-                : 'Within Budget'}
-          </Badge>
+          totals.monthlyBudget > 0 ? (
+            <Badge tone={totals.budgetUtilizationPercent >= 90 ? 'red' : totals.budgetUtilizationPercent >= 75 ? 'orange' : 'green'} dot>
+              {totals.budgetUtilizationPercent >= 90
+                ? 'Critical Threshold'
+                : totals.budgetUtilizationPercent >= 75
+                  ? 'Warning Zone'
+                  : 'Within Budget'}
+            </Badge>
+          ) : (
+            <Link
+              to="/budget"
+              className="inline-flex items-center gap-1 text-xs font-medium text-tf-primary hover:underline"
+            >
+              Open Token Budget <ArrowRight className="h-3 w-3" />
+            </Link>
+          )
         }
       >
         <div className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span className="font-mono font-bold text-[#FFFFFF] tabular-nums">
-              {formatCurrency(totals.monthlyExpenditure, currency)}
-              <span className="ml-2 text-xs font-normal text-[#A1A1AA]">
-                used of {formatCurrency(totals.monthlyBudget, currency, 0)}
+          {totals.monthlyBudget > 0 ? (
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+              <span className="font-mono font-bold text-[#FFFFFF] tabular-nums">
+                {formatCurrency(totals.monthlyExpenditure, currency)}
+                <span className="ml-2 text-xs font-normal text-[#A1A1AA]">
+                  used of {formatCurrency(totals.monthlyBudget, currency, 0)}
+                </span>
               </span>
-            </span>
-            <span className="font-mono text-xs text-[#A1A1AA] tabular-nums">
-              Remaining:{' '}
-              <strong className="text-[#FFFFFF]">
-                {formatCurrency(Math.max(0, totals.monthlyBudget - totals.monthlyExpenditure), currency)}
-              </strong>
-            </span>
-          </div>
+              <span className="font-mono text-xs text-[#A1A1AA] tabular-nums">
+                Remaining:{' '}
+                <strong className="text-[#FFFFFF]">
+                  {formatCurrency(Math.max(0, totals.monthlyBudget - totals.monthlyExpenditure), currency)}
+                </strong>
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+              <span className="font-mono font-bold text-[#FFFFFF] tabular-nums">
+                {formatPercent(totals.budgetUtilizationPercent)} token budget used
+              </span>
+              <span className="text-xs text-[#A1A1AA]">
+                No fake USD budget ceiling displayed — see Budget page for exact token counts.
+              </span>
+            </div>
+          )}
 
           <div className="relative h-3 overflow-hidden rounded-full bg-slate-800/90">
             <div
@@ -220,7 +314,7 @@ export function CostAnalyticsPage() {
                     strokeWidth={2}
                   >
                     {byProvider.map((p, i) => (
-                      <Cell key={p.provider} fill={PALETTE[i % PALETTE.length]} />
+                      <Cell key={p.provider} fill={palette[i % palette.length]} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -237,7 +331,7 @@ export function CostAnalyticsPage() {
                   <span className="flex items-center gap-2 text-[#FFFFFF]">
                     <span
                       className="h-2.5 w-2.5 rounded-sm"
-                      style={{ backgroundColor: PALETTE[i % PALETTE.length] }}
+                      style={{ backgroundColor: palette[i % palette.length] }}
                     />
                     {p.provider}
                   </span>
@@ -284,7 +378,7 @@ export function CostAnalyticsPage() {
                 />
                 <Bar dataKey="cost" name="Reported Cost" radius={[0, 5, 5, 0]}>
                   {byModel.map((m, i) => (
-                    <Cell key={m.model} fill={PALETTE[i % PALETTE.length]} />
+                    <Cell key={m.model} fill={palette[i % palette.length]} />
                   ))}
                 </Bar>
               </BarChart>
@@ -311,7 +405,7 @@ export function CostAnalyticsPage() {
               {breakdown.map((item) => (
                 <tr key={item.category} className="hover:bg-[#171717]/60">
                   <td className="px-5 py-3 font-medium text-[#FFFFFF]">{item.category}</td>
-                  <td className="px-5 py-3 text-right font-mono text-[#00A3FE] tabular-nums">
+                  <td className="px-5 py-3 text-right font-mono text-tf-primary tabular-nums">
                     {formatPercent(item.sharePercent, 0)}
                   </td>
                   <td className="px-5 py-3 text-right font-mono font-semibold text-[#FFFFFF] tabular-nums">

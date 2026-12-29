@@ -18,34 +18,34 @@ interface MetricCardProps {
 
 const ACCENT_MAP: Record<AccentVariant, { iconBg: string; iconText: string; glow: string; bar: string }> = {
   purple: {
-    iconBg: 'bg-[#00A3FE]/12 border-[#00A3FE]/35',
-    iconText: 'text-[#00A3FE]',
-    glow: 'hover:border-[#00A3FE]/50 hover:shadow-[0_0_28px_-10px_rgba(0,163,254,0.45)]',
-    bar: 'from-[#00A3FE] to-[#38BDF8]',
+    iconBg: 'bg-tf-primary/12 border-tf-primary/35',
+    iconText: 'text-tf-primary',
+    glow: 'hover:border-tf-primary/55 hover:shadow-[0_0_28px_-10px_var(--tf-accent-glow)]',
+    bar: 'from-tf-primary to-tf-soft',
   },
   cyan: {
-    iconBg: 'bg-[#00A3FE]/12 border-[#00A3FE]/35',
-    iconText: 'text-[#38BDF8]',
-    glow: 'hover:border-[#00A3FE]/50 hover:shadow-[0_0_28px_-10px_rgba(0,163,254,0.45)]',
-    bar: 'from-[#00A3FE] to-[#FF2E88]',
+    iconBg: 'bg-tf-primary/12 border-tf-primary/35',
+    iconText: 'text-tf-soft',
+    glow: 'hover:border-tf-primary/55 hover:shadow-[0_0_28px_-10px_var(--tf-accent-glow)]',
+    bar: 'from-tf-primary to-tf-secondary',
   },
   green: {
     iconBg: 'bg-[#22C55E]/12 border-[#22C55E]/35',
     iconText: 'text-[#4ADE80]',
     glow: 'hover:border-[#22C55E]/45 hover:shadow-[0_0_28px_-10px_rgba(34,197,94,0.35)]',
-    bar: 'from-[#22C55E] to-[#00A3FE]',
+    bar: 'from-[#22C55E] to-tf-primary',
   },
   orange: {
-    iconBg: 'bg-[#FF2E88]/12 border-[#FF2E88]/35',
-    iconText: 'text-[#FF6EB0]',
-    glow: 'hover:border-[#FF2E88]/50 hover:shadow-[0_0_28px_-10px_rgba(255,46,136,0.4)]',
-    bar: 'from-[#FF2E88] to-[#F59E0B]',
+    iconBg: 'bg-tf-secondary/12 border-tf-secondary/35',
+    iconText: 'text-tf-secondary-text',
+    glow: 'hover:border-tf-secondary/55 hover:shadow-[0_0_28px_-10px_var(--tf-secondary-glow)]',
+    bar: 'from-tf-secondary to-[#F59E0B]',
   },
   red: {
-    iconBg: 'bg-[#FF2E88]/15 border-[#FF2E88]/40',
-    iconText: 'text-[#FF2E88]',
-    glow: 'hover:border-[#FF2E88]/55 hover:shadow-[0_0_28px_-10px_rgba(255,46,136,0.48)]',
-    bar: 'from-[#FF2E88] to-[#00A3FE]',
+    iconBg: 'bg-tf-secondary/15 border-tf-secondary/40',
+    iconText: 'text-tf-secondary',
+    glow: 'hover:border-tf-secondary/55 hover:shadow-[0_0_28px_-10px_var(--tf-secondary-glow)]',
+    bar: 'from-tf-secondary to-tf-primary',
   },
 };
 
@@ -66,7 +66,7 @@ export function MetricCard({
     ? 'bg-[#171717] text-[#A1A1AA] border-white/10'
     : (delta.trend === 'up' && isPositiveGood) || (delta.trend === 'down' && !isPositiveGood)
       ? 'bg-[#22C55E]/12 text-[#4ADE80] border-[#22C55E]/35'
-      : 'bg-[#FF2E88]/12 text-[#FF6EB0] border-[#FF2E88]/35';
+      : 'bg-tf-secondary/12 text-tf-secondary-text border-tf-secondary/35';
 
   const DeltaIcon =
     delta?.trend === 'up' ? ArrowUpRight : delta?.trend === 'down' ? ArrowDownRight : Minus;
@@ -74,20 +74,29 @@ export function MetricCard({
   return (
     <article
       className={cn(
-        'tf-surface group relative overflow-hidden rounded-2xl p-5 transition-all duration-200',
+        'tf-surface tf-surface-interactive tf-hud-corners group relative overflow-hidden rounded-2xl p-5',
         styles.glow,
       )}
     >
+      {/* Subtle radial glow behind icon */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-50"
+        style={{ background: accent === 'green' ? '#22C55E' : accent === 'orange' || accent === 'red' ? 'var(--tf-accent-secondary)' : 'var(--tf-accent-primary)' }}
+      />
       <div
         className={cn(
-          'absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r opacity-75 transition-opacity group-hover:opacity-100',
+          'absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r opacity-85 transition-opacity group-hover:opacity-100',
           styles.bar,
         )}
       />
 
-      <div className="flex items-start justify-between gap-3">
+      <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">{title}</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA]">
+            <span className={cn('h-1.5 w-1.5 rounded-full opacity-80', accent === 'green' ? 'bg-[#22C55E]' : accent === 'orange' || accent === 'red' ? 'bg-tf-secondary' : 'bg-tf-primary')} />
+            {title}
+          </p>
           <p className="mt-2.5 font-mono text-2xl font-bold tracking-tight text-white tabular-nums sm:text-[1.75rem]">
             {value}
           </p>
@@ -95,7 +104,7 @@ export function MetricCard({
 
         <div
           className={cn(
-            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border backdrop-blur-md shadow-inner',
             styles.iconBg,
             styles.iconText,
           )}

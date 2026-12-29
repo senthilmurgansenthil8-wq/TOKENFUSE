@@ -25,12 +25,13 @@ export function SurfaceCard({
       className={cn(
         'tf-surface relative overflow-hidden rounded-2xl',
         interactive && 'tf-surface-interactive',
+        accentTop && 'tf-hud-corners',
         className,
       )}
     >
-      {accentTop && <div className="tf-accent-line absolute inset-x-0 top-0 h-[2px] opacity-90" />}
+      {accentTop && <div className="tf-accent-line absolute inset-x-0 top-0 h-[2px] opacity-95" />}
       {(title || subtitle || action) && (
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-white/8 px-5 py-4">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 bg-white/[0.015] px-5 py-4">
           <div className="min-w-0">
             {title && (
               <h2 className="truncate text-sm font-semibold tracking-tight text-white">

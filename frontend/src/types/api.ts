@@ -257,7 +257,7 @@ export interface UserPreferences {
   email: string;
   organization: string;
   role: string;
-  accentTheme: 'purple' | 'cyan' | 'emerald';
+  accentTheme: 'neon-blue' | 'dual' | 'neon-rose';
   density: 'comfortable' | 'compact';
   autoRefreshSeconds: 0 | 15 | 30 | 60;
   defaultTimeRange: TimeRange;
