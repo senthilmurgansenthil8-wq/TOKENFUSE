@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
     total_tokens        INTEGER NOT NULL,
     tokens_are_estimated INTEGER NOT NULL,  -- 0 or 1
     status              TEXT    NOT NULL,
-    error_detail        TEXT                -- NULL on success
+    error_detail        TEXT,               -- NULL on success
+    language            TEXT    NOT NULL DEFAULT 'unknown'
 );
 
 CREATE TABLE IF NOT EXISTS budget_config (
@@ -206,6 +207,7 @@ _COLUMNS = (
     "tokens_are_estimated",
     "status",
     "error_detail",
+    "language",
 )
 
 _INSERT_SQL = (
@@ -248,6 +250,7 @@ def _record_to_row(record: UsageRecord) -> tuple:
         1 if record.tokens_are_estimated else 0,
         record.status.value if isinstance(record.status, RequestStatus) else record.status,
         record.error_detail,
+        getattr(record, "language", None) or "unknown",
     )
 
 
@@ -256,7 +259,7 @@ def _row_to_record(row: tuple) -> UsageRecord:
     (
         request_id, model, provider, started_at_str, duration_ms,
         prompt_tokens, completion_tokens, total_tokens,
-        tokens_are_estimated_int, status_str, error_detail,
+        tokens_are_estimated_int, status_str, error_detail, language,
     ) = row
 
     # Parse timestamp — stored as ISO-8601 UTC string.
@@ -276,6 +279,7 @@ def _row_to_record(row: tuple) -> UsageRecord:
         tokens_are_estimated=bool(tokens_are_estimated_int),
         status=RequestStatus(status_str),
         error_detail=error_detail,
+        language=language or "unknown",
     )
 
 
@@ -323,6 +327,16 @@ class LedgerDB:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(_DDL)
+            # Safe additive migration for pre-existing databases lacking `language`.
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(usage_ledger)").fetchall()
+            }
+            if "language" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE usage_ledger ADD COLUMN language TEXT NOT NULL DEFAULT 'unknown'"
+                )
+                logger.info("ledger migration added usage_ledger.language column")
             logger.info("ledger db_path=%s initialized", db_path)
         except sqlite3.Error as exc:
             # Do not expose the exception message directly — it may

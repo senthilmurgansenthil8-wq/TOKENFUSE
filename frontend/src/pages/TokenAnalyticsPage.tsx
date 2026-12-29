@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Cpu, Download, Zap } from 'lucide-react';
 import {
   Area,
@@ -26,15 +27,33 @@ import {
 import { CHART_COLORS, ChartFrame } from '@/components/charts/ChartFrame';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { DataTableShell } from '@/components/tables/DataTableShell';
+import { SurfaceCard } from '@/components/cards/SurfaceCard';
 import { useAppState } from '@/hooks/useAppState';
 import { useTokenAnalytics } from '@/hooks/useTelemetry';
+import {
+  fetchLanguageAnalytics,
+  fetchSupportedLanguages,
+} from '@/services/telemetryService';
 import { exportToCsv, formatCompactNumber, formatLatency, formatPercent } from '@/utils/format';
 
 export function TokenAnalyticsPage() {
-  const { globalSearch, timeRange, themePalette } = useAppState();
+  const { globalSearch, timeRange, themePalette, useMockData } = useAppState();
   const providerPalette = themePalette.chartSeries;
   const { data, isLoading, isError, error, refetch } = useTokenAnalytics();
   const [providerFilter, setProviderFilter] = useState('all');
+
+  const languagesQuery = useQuery({
+    queryKey: ['languages', 'supported', useMockData],
+    queryFn: fetchSupportedLanguages,
+    enabled: !useMockData,
+    staleTime: 60_000,
+  });
+  const langAnalyticsQuery = useQuery({
+    queryKey: ['telemetry', 'languageAnalytics', useMockData],
+    queryFn: fetchLanguageAnalytics,
+    enabled: !useMockData,
+    staleTime: 15_000,
+  });
 
   const analytics = data?.data;
 
@@ -394,6 +413,73 @@ export function TokenAnalyticsPage() {
           </table>
         )}
       </DataTableShell>
+
+      {/* Supported Languages & Live Usage Breakdown */}
+      {!useMockData && (
+        <SurfaceCard
+          title="Supported Languages & Token Breakdown"
+          subtitle="Live grouping from GET /api/v1/analytics/languages and catalog from GET /api/v1/languages"
+          action={
+            languagesQuery.data ? (
+              <Badge tone="cyan" dot>
+                {languagesQuery.data.total} languages supported
+              </Badge>
+            ) : undefined
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {(languagesQuery.data?.languages ?? []).map((lang) => (
+                <span
+                  key={lang.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white"
+                >
+                  <span>{lang.display_name}</span>
+                  {lang.request_count > 0 && (
+                    <span className="font-mono text-[10px] text-tf-primary">
+                      {lang.request_count} req
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+
+            {(langAnalyticsQuery.data?.languages ?? []).length === 0 ? (
+              <EmptyState
+                title="No language-grouped usage recorded yet"
+                description="Send requests with an optional language tag or fenced code snippet to see token totals grouped by language."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[540px] text-left text-xs">
+                  <thead className="border-b border-white/10 text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                    <tr>
+                      <th className="px-4 py-2.5">Language</th>
+                      <th className="px-4 py-2.5 text-right">Requests</th>
+                      <th className="px-4 py-2.5 text-right">Input</th>
+                      <th className="px-4 py-2.5 text-right">Output</th>
+                      <th className="px-4 py-2.5 text-right">Total</th>
+                      <th className="px-4 py-2.5 text-right">Share</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/6">
+                    {(langAnalyticsQuery.data?.languages ?? []).map((row) => (
+                      <tr key={row.language} className="hover:bg-white/[0.03]">
+                        <td className="px-4 py-2.5 font-medium text-white">{row.display_name}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[#A1A1AA]">{row.requests}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[#A1A1AA]">{formatCompactNumber(row.input_tokens)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-[#A1A1AA]">{formatCompactNumber(row.output_tokens)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-white">{formatCompactNumber(row.total_tokens)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-tf-primary">{formatPercent(row.share_pct)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </SurfaceCard>
+      )}
     </div>
   );
 }

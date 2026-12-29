@@ -75,6 +75,7 @@ from app.engines.intervention import (
     InterventionType,
     intervene,
 )
+from app.engines.language import detect_language
 from app.engines.loop_detector import Outcome as _LoopOutcome
 from app.engines.runtime_monitor import RuntimeProtectionError, runtime_monitor
 from app.gateway import budget, router, tracker
@@ -197,6 +198,10 @@ def dispatch(
     """
     started_at = datetime.now(tz=timezone.utc)
     t_perf_start = time.perf_counter()
+    detected_lang = detect_language(
+        request.messages,
+        hint=getattr(request, "language", None),
+    ).language
 
     cb      = circuit_breaker     if circuit_breaker     is not None else _default_circuit_breaker
     cfg     = intervention_config if intervention_config is not None else _default_intervention_config
@@ -217,6 +222,7 @@ def dispatch(
             duration_ms=_t,
             status=RequestStatus.BUDGET_EXCEEDED,
             error_detail=str(exc),
+            language=detected_lang,
         )
         raise
 
@@ -233,6 +239,7 @@ def dispatch(
             duration_ms=_t,
             status=RequestStatus.UNSUPPORTED_MODEL,
             error_detail=str(exc),
+            language=detected_lang,
         )
         raise
 
@@ -484,6 +491,7 @@ def dispatch(
         usage=usage,
         provider_name=provider_name,
         model_name=provider.MODEL_NAME,
+        language=detected_lang,
     )
 
     # 4b. Budget reconciliation — replace the predicted hold with the ACTUAL
@@ -505,6 +513,7 @@ def dispatch(
         prompt_tokens=usage.prompt_tokens,
         completion_tokens=usage.completion_tokens,
         total_tokens=usage.total_tokens,
+        language=detected_lang,
     )
 
     # 6. Feed live RuntimeMonitor (only for default gateway calls so isolated

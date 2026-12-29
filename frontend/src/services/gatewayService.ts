@@ -16,6 +16,7 @@ interface SharedBackendChatResponse {
     total_tokens: number;
   };
   provider: string;
+  language?: string;
 }
 
 /**
@@ -44,11 +45,19 @@ export async function sendGatewayChat(
       ? Math.min(4096, Math.max(1, Math.round(request.max_tokens)))
       : 256;
 
-  const body = {
+  const body: {
+    model: string;
+    messages: Array<{ role: string; content: string }>;
+    max_tokens: number;
+    language?: string;
+  } = {
     model: request.model.trim() || 'mock-v1',
     messages: allowedMessages,
     max_tokens: clampedMaxTokens,
   };
+  if (request.language && request.language.trim() && request.language !== 'auto') {
+    body.language = request.language.trim();
+  }
 
   try {
     const res = await apiClient.post<SharedBackendChatResponse>(API_ENDPOINTS.chat, body, {
@@ -74,6 +83,7 @@ export async function sendGatewayChat(
         traceId: data.request_id,
         provider: data.provider,
         model: data.model,
+        language: data.language || 'unknown',
         inputTokens: usage.prompt_tokens,
         outputTokens: usage.completion_tokens,
         totalTokens: usage.total_tokens,

@@ -422,6 +422,50 @@ export async function fetchBackendComparison(): Promise<BackendComparisonRespons
   return res.data;
 }
 
+export interface SupportedLanguageItem {
+  id: string;
+  display_name: string;
+  aliases: string[];
+  extensions: string[];
+  detection_supported: boolean;
+  request_count: number;
+  total_tokens: number;
+}
+
+export interface SupportedLanguagesResponse {
+  total: number;
+  detection_methods: string[];
+  languages: SupportedLanguageItem[];
+  note: string;
+}
+
+export async function fetchSupportedLanguages(): Promise<SupportedLanguagesResponse> {
+  const res = await apiClient.get<SupportedLanguagesResponse>(API_ENDPOINTS.languages);
+  return res.data;
+}
+
+export interface LanguageAnalyticsItem {
+  language: string;
+  display_name: string;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  share_pct: number;
+}
+
+export interface LanguageAnalyticsResponse {
+  total_tokens: number;
+  total_requests: number;
+  supported_language_count: number;
+  languages: LanguageAnalyticsItem[];
+}
+
+export async function fetchLanguageAnalytics(): Promise<LanguageAnalyticsResponse> {
+  const res = await apiClient.get<LanguageAnalyticsResponse>(API_ENDPOINTS.analyticsLanguages);
+  return res.data;
+}
+
 export const telemetryService = {
   async getSummary(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<DashboardSummaryResponse>> {
     if (useMock) return mockDelay(() => getMockSummary(range));

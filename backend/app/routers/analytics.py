@@ -39,6 +39,7 @@ from app.gateway import tracker as _tracker
 from app.gateway.persistence import LedgerDB, LedgerError
 from app.gateway.tracker import RequestStatus, UsageRecord
 from app.engines.cost import PRICING_REGISTRY, CostStatus, calculate
+from app.engines.language import SUPPORTED_LANGUAGES, display_name_for
 from app.engines.runtime_monitor import runtime_monitor
 from app.logging_config import get_logger
 from app.models import (
@@ -82,6 +83,7 @@ def _record_to_out(r: UsageRecord) -> UsageRecordOut:
         total_tokens=r.total_tokens,
         tokens_are_estimated=r.tokens_are_estimated,
         status=r.status.value if isinstance(r.status, RequestStatus) else r.status,
+        language=getattr(r, "language", None) or "unknown",
         error_detail=r.error_detail,
     )
 
@@ -102,6 +104,7 @@ def _apply_filters(
     provider: Optional[str],
     model: Optional[str],
     status: Optional[str],
+    language: Optional[str] = None,
 ) -> List[UsageRecord]:
     if provider:
         records = [r for r in records if r.provider == provider]
@@ -111,6 +114,12 @@ def _apply_filters(
         records = [
             r for r in records
             if (r.status.value if isinstance(r.status, RequestStatus) else r.status) == status
+        ]
+    if language:
+        target = language.strip().lower()
+        records = [
+            r for r in records
+            if (getattr(r, "language", None) or "unknown").lower() == target
         ]
     return records
 
@@ -170,12 +179,13 @@ def list_usage(
     provider: Optional[str] = Query(default=None, description="Filter by provider name."),
     model: Optional[str] = Query(default=None, description="Filter by model name."),
     status: Optional[str] = Query(default=None, description="Filter by request status."),
+    language: Optional[str] = Query(default=None, description="Filter by programming language id."),
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
 ) -> UsageListResponse:
     """
     Return a paginated list of usage records.
 
-    Optional query parameters: ``provider``, ``model``, ``status``.
+    Optional query parameters: ``provider``, ``model``, ``status``, ``language``.
     ``status`` must be one of: ``success``, ``provider_error``,
     ``unsupported_model``, ``budget_exceeded``.
     """
@@ -188,7 +198,7 @@ def list_usage(
         )
 
     all_records = _load_records(ledger)
-    filtered = _apply_filters(all_records, provider, model, status)
+    filtered = _apply_filters(all_records, provider, model, status, language)
     total = len(filtered)
 
     # Paginate
@@ -217,6 +227,7 @@ def usage_summary(
     provider: Optional[str] = Query(default=None),
     model: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    language: Optional[str] = Query(default=None),
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
 ) -> UsageSummaryResponse:
     """
@@ -233,7 +244,7 @@ def usage_summary(
         )
 
     all_records = _load_records(ledger)
-    filtered = _apply_filters(all_records, provider, model, status)
+    filtered = _apply_filters(all_records, provider, model, status, language)
 
     successful = [r for r in filtered if r.status == RequestStatus.SUCCESS]
     failed     = [r for r in filtered if r.status != RequestStatus.SUCCESS]
@@ -511,3 +522,51 @@ def set_pricing(body: PricingConfigIn) -> Dict[str, Any]:
         label=body.label,
     )
     return {"status": "updated", "entry": entry}
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/analytics/languages
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/analytics/languages",
+    summary="Token and request usage grouped by programming language.",
+    tags=["Analytics"],
+)
+def language_analytics(
+    ledger: Optional[LedgerDB] = Depends(_get_ledger),
+) -> Dict[str, Any]:
+    all_records = _load_records(ledger)
+    buckets: Dict[str, Dict[str, Any]] = {}
+    grand_tokens = 0
+
+    for r in all_records:
+        lang = getattr(r, "language", None) or "unknown"
+        grand_tokens += r.total_tokens
+        b = buckets.setdefault(
+            lang,
+            {
+                "language": lang,
+                "display_name": display_name_for(lang),
+                "requests": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+            },
+        )
+        b["requests"] += 1
+        b["input_tokens"] += r.prompt_tokens
+        b["output_tokens"] += r.completion_tokens
+        b["total_tokens"] += r.total_tokens
+
+    items = []
+    for b in sorted(buckets.values(), key=lambda x: (x["total_tokens"], x["requests"]), reverse=True):
+        share = round((b["total_tokens"] / grand_tokens) * 100, 1) if grand_tokens > 0 else 0.0
+        items.append({**b, "share_pct": share})
+
+    return {
+        "total_tokens": grand_tokens,
+        "total_requests": len(all_records),
+        "supported_language_count": len(SUPPORTED_LANGUAGES),
+        "languages": items,
+    }
