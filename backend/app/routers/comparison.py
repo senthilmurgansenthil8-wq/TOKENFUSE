@@ -9,12 +9,14 @@ savings or benchmark figures).
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
 from app.engines.runtime_monitor import runtime_monitor
+from app.gateway import tracker as _tracker
+from app.security.auth import AuthenticatedUser, require_authenticated_user
 
 router = APIRouter()
 
@@ -52,8 +54,16 @@ class ComparisonResponse(BaseModel):
     summary="Get real recorded Before-vs-After optimization comparison metrics.",
     tags=["Comparison"],
 )
-def get_comparison(limit: int = Query(default=100, ge=1, le=200)) -> ComparisonResponse:
+def get_comparison(
+    limit: int = Query(default=100, ge=1, le=200),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> ComparisonResponse:
     runs = runtime_monitor.list_optimization_runs(limit=limit)
+    if user is not None and not user.is_admin:
+        ledger = _tracker.store._ledger
+        records = ledger.load_all() if ledger is not None else _tracker.store.all_records()
+        user_req_ids = {r.request_id for r in records if getattr(r, "user_id", None) == user.user_id}
+        runs = [r for r in runs if r.get("request_id") in user_req_ids]
     if not runs:
         return ComparisonResponse(
             has_real_data=False,

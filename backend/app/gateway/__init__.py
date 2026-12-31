@@ -83,6 +83,8 @@ from app.gateway.tracker import RequestStatus
 from app.gateway.types import GatewayRequest, GatewayResponse
 from app.logging_config import get_logger
 
+from app.providers.base import ProviderAdapterError
+
 logger = get_logger(__name__)
 
 # Re-export so callers can catch without importing sub-modules.
@@ -92,6 +94,10 @@ BudgetError = budget.BudgetError
 
 class ProviderError(Exception):
     """Wraps an unexpected exception raised by a provider module."""
+
+    def __init__(self, message: str, *, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class InterventionBlockedError(Exception):
@@ -223,6 +229,7 @@ def dispatch(
             status=RequestStatus.BUDGET_EXCEEDED,
             error_detail=str(exc),
             language=detected_lang,
+            user_id=request.user_id,
         )
         raise
 
@@ -240,6 +247,7 @@ def dispatch(
             status=RequestStatus.UNSUPPORTED_MODEL,
             error_detail=str(exc),
             language=detected_lang,
+            user_id=request.user_id,
         )
         raise
 
@@ -437,6 +445,7 @@ def dispatch(
             duration_ms=_t,
             status=RequestStatus.PROVIDER_ERROR,
             error_detail=f"Provider raised {type(exc).__name__}",
+            user_id=request.user_id,
         )
         if budget_guardian is None and circuit_breaker is None:
             runtime_monitor.observe_request_for_loop(
@@ -449,6 +458,8 @@ def dispatch(
                 message_fingerprint=msg_fingerprint,
                 outcome=_LoopOutcome.FAILURE,
             )
+        if isinstance(exc, ProviderAdapterError):
+            raise ProviderError(str(exc), status_code=exc.status_code) from exc
         raise ProviderError(
             f"Provider '{provider_name}' raised an unexpected error."
         ) from exc
@@ -514,6 +525,7 @@ def dispatch(
         completion_tokens=usage.completion_tokens,
         total_tokens=usage.total_tokens,
         language=detected_lang,
+        user_id=request.user_id,
     )
 
     # 6. Feed live RuntimeMonitor (only for default gateway calls so isolated

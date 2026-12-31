@@ -8,6 +8,7 @@ and read from the environment – never hard-coded.
 
 from __future__ import annotations
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,8 +28,27 @@ class Settings(BaseSettings):
     # Relative paths are resolved from the working directory at startup.
     # Use ":memory:" to disable file persistence (useful in tests).
     db_path: str = "data/usage.db"
-    # Placeholder – real provider keys would live here as SecretStr
-    # openai_api_key: SecretStr = SecretStr("")
+
+    # External AI provider credentials (read from environment/.env; never logged).
+    openai_api_key: SecretStr = SecretStr("")
+    openai_base_url: str = "https://api.openai.com/v1"
+    anthropic_api_key: SecretStr = SecretStr("")
+    anthropic_base_url: str = "https://api.anthropic.com/v1"
+    ai_request_timeout_seconds: float = 30.0
+
+    # Phase 5: Public User Authentication & Authorization (Amazon Cognito)
+    # auth_mode: "none" (legacy local), "dev" (dev-only HMAC test auth), "cognito" (production RS256 JWKS)
+    auth_mode: str = "none"
+    cognito_region: str = ""
+    cognito_user_pool_id: str = ""
+    cognito_app_client_id: str = ""
+    cognito_domain: str = ""
+    cognito_admin_group: str = "admin"
+    dev_auth_secret: SecretStr = SecretStr("")
+    # Public API protection
+    max_request_bytes: int = 1_048_576
+    auth_rate_limit_per_minute: int = 30
+    api_rate_limit_per_minute: int = 120
     # CORS: comma-separated exact origins permitted to call this API
     # cross-origin from a browser.  Wildcards are never honoured (the
     # parser drops "*" outright), credentials are not enabled, and the

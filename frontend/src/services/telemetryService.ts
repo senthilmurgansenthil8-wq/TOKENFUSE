@@ -145,8 +145,10 @@ function buildHourlySeries(records: BackendUsageRecord[]): TimeSeriesPoint[] {
     const dt = new Date(r.started_at);
     const label = Number.isNaN(dt.getTime())
       ? r.started_at.slice(0, 13)
-      : `${String(dt.getHours()).padStart(2, '0')}:00`;
-    const key = Number.isNaN(dt.getTime()) ? r.started_at.slice(0, 13) : `${dt.toISOString().slice(0, 13)}:00:00Z`;
+      : `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:00`;
+    const key = Number.isNaN(dt.getTime())
+      ? r.started_at.slice(0, 13)
+      : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}T${String(dt.getHours()).padStart(2, '0')}:00`;
     const existing = buckets.get(key) ?? {
       timestamp: key,
       label,
@@ -172,28 +174,47 @@ function buildHourlySeries(records: BackendUsageRecord[]): TimeSeriesPoint[] {
   return Array.from(buckets.values()).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 }
 
-function buildModelAndProvider(providersData: BackendUsageByProviderResponse): {
+function buildModelAndProvider(
+  providersData: BackendUsageByProviderResponse,
+  records: BackendUsageRecord[] = [],
+): {
   byModel: ModelUsageMetric[];
   byProvider: ProviderUsageMetric[];
 } {
+  const modelLatency = new Map<string, { sum: number; count: number }>();
+  const providerLatency = new Map<string, { sum: number; count: number }>();
+  for (const r of records) {
+    if (typeof r.duration_ms === 'number' && Number.isFinite(r.duration_ms) && r.duration_ms > 0) {
+      const mKey = `${r.provider}::${r.model}`;
+      const mPrev = modelLatency.get(mKey) ?? { sum: 0, count: 0 };
+      modelLatency.set(mKey, { sum: mPrev.sum + r.duration_ms, count: mPrev.count + 1 });
+      const pPrev = providerLatency.get(r.provider) ?? { sum: 0, count: 0 };
+      providerLatency.set(r.provider, { sum: pPrev.sum + r.duration_ms, count: pPrev.count + 1 });
+    }
+  }
+
   const grandTotal = providersData.providers.reduce((s, p) => s + p.total_tokens, 0) || 1;
-  const byModel: ModelUsageMetric[] = providersData.providers.map((p) => ({
-    model: p.model,
-    provider: p.provider,
-    inputTokens: p.total_prompt_tokens,
-    outputTokens: p.total_completion_tokens,
-    totalTokens: p.total_tokens,
-    requests: p.request_count,
-    cost: 0,
-    avgLatencyMs: 0,
-    errorRatePercent: p.request_count ? Number(((p.failed_requests / p.request_count) * 100).toFixed(1)) : 0,
-    sharePercent: Number(((p.total_tokens / grandTotal) * 100).toFixed(1)),
-  }));
+  const byModel: ModelUsageMetric[] = providersData.providers.map((p) => {
+    const lat = modelLatency.get(`${p.provider}::${p.model}`);
+    return {
+      model: p.model,
+      provider: p.provider,
+      inputTokens: p.total_prompt_tokens,
+      outputTokens: p.total_completion_tokens,
+      totalTokens: p.total_tokens,
+      requests: p.request_count,
+      cost: 0,
+      avgLatencyMs: lat && lat.count > 0 ? Math.round(lat.sum / lat.count) : 0,
+      errorRatePercent: p.request_count ? Number(((p.failed_requests / p.request_count) * 100).toFixed(1)) : 0,
+      sharePercent: Number(((p.total_tokens / grandTotal) * 100).toFixed(1)),
+    };
+  });
 
   const provMap = new Map<string, ProviderUsageMetric>();
   for (const p of providersData.providers) {
     const existing = provMap.get(p.provider);
     if (!existing) {
+      const pLat = providerLatency.get(p.provider);
       provMap.set(p.provider, {
         provider: p.provider,
         inputTokens: p.total_prompt_tokens,
@@ -201,7 +222,7 @@ function buildModelAndProvider(providersData: BackendUsageByProviderResponse): {
         totalTokens: p.total_tokens,
         requests: p.request_count,
         cost: 0,
-        avgLatencyMs: 0,
+        avgLatencyMs: pLat && pLat.count > 0 ? Math.round(pLat.sum / pLat.count) : 0,
         status: p.failed_requests > 0 ? 'degraded' : 'healthy',
         sharePercent: Number(((p.total_tokens / grandTotal) * 100).toFixed(1)),
       });
@@ -470,17 +491,19 @@ export const telemetryService = {
   async getSummary(range: TimeRange, useMock: boolean): Promise<ApiEnvelope<DashboardSummaryResponse>> {
     if (useMock) return mockDelay(() => getMockSummary(range));
 
-    const [summaryRes, usageRes, providersRes, health] = await Promise.all([
+    const [summaryRes, usageRes, providersRes, health, loopsEnv, alertsEnv] = await Promise.all([
       apiClient.get<BackendUsageSummaryResponse>(API_ENDPOINTS.usageSummary),
       apiClient.get<BackendUsageListResponse>(API_ENDPOINTS.usage, { params: { page: 1, page_size: 200 } }),
       apiClient.get<BackendUsageByProviderResponse>(API_ENDPOINTS.usageProviders),
       pingBackendHealth(),
+      telemetryService.getLoops(range, false).catch(() => null),
+      telemetryService.getAlerts(range, false).catch(() => null),
     ]);
 
     const s = summaryRes.data;
     const records = sortRecordsNewestFirst(usageRes.data.records);
     const series = buildHourlySeries(records);
-    const { byProvider } = buildModelAndProvider(providersRes.data);
+    const { byProvider } = buildModelAndProvider(providersRes.data, records);
     const totalCost = Number.parseFloat(s.cost_summary.total_cost_usd) || 0;
     const avgLat = records.length
       ? Math.round(records.reduce((sum, r) => sum + r.duration_ms, 0) / records.length)
@@ -497,10 +520,14 @@ export const telemetryService = {
           totalExpenditure: totalCost,
           totalExpenditureDelta: { value: 0, trend: 'neutral', label: s.cost_summary.is_simulated ? 'simulated cost' : 'reported cost' },
           currency: 'USD',
-          detectedLoops: 0,
-          confirmedLoops: 0,
-          suspectedPatterns: 0,
-          detectedLoopsDelta: { value: 0, trend: 'neutral', label: 'loop HTTP API pending' },
+          detectedLoops: loopsEnv?.data.totals.totalDetected ?? 0,
+          confirmedLoops: loopsEnv?.data.totals.confirmedLoops ?? 0,
+          suspectedPatterns: loopsEnv?.data.totals.suspectedPatterns ?? 0,
+          detectedLoopsDelta: {
+            value: 0,
+            trend: 'neutral',
+            label: `${loopsEnv?.data.totals.confirmedLoops ?? 0} confirmed • ${loopsEnv?.data.totals.suspectedPatterns ?? 0} suspected`,
+          },
         },
         tokenSeries: series,
         costDistribution: byProvider.map((p, i) => ({
@@ -509,7 +536,7 @@ export const telemetryService = {
           color: PALETTE[i % PALETTE.length],
         })),
         recentRequests: records.slice(0, 6).map(toRequestLog),
-        recentAlerts: [],
+        recentAlerts: alertsEnv?.data.alerts ?? [],
         systemHealth: {
           overall: health.reachable ? (errRate >= 10 ? 'degraded' : 'healthy') : 'critical',
           uptimePercent: health.reachable ? 100 : 0,
@@ -554,7 +581,7 @@ export const telemetryService = {
 
     const s = summaryRes.data;
     const series = buildHourlySeries(usageRes.data.records);
-    const { byModel, byProvider } = buildModelAndProvider(providersRes.data);
+    const { byModel, byProvider } = buildModelAndProvider(providersRes.data, usageRes.data.records);
     const peak = series.reduce<TimeSeriesPoint | null>(
       (best, p) => (!best || p.totalTokens > best.totalTokens ? p : best),
       null,

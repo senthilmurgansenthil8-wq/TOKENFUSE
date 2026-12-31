@@ -22,6 +22,15 @@ from app.models import Message, Role, TokenUsage
 
 PROVIDER_NAME = "mock-provider"
 MODEL_NAME = "mock-v1"
+IS_MOCK = True
+
+
+def is_available() -> bool:
+    return True
+
+
+def availability_reason() -> str:
+    return "Mock provider ready (local development/testing only)."
 
 # ---------------------------------------------------------------------------
 # Canned responses

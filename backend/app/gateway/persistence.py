@@ -74,7 +74,17 @@ CREATE TABLE IF NOT EXISTS usage_ledger (
     tokens_are_estimated INTEGER NOT NULL,  -- 0 or 1
     status              TEXT    NOT NULL,
     error_detail        TEXT,               -- NULL on success
-    language            TEXT    NOT NULL DEFAULT 'unknown'
+    language            TEXT    NOT NULL DEFAULT 'unknown',
+    user_id             TEXT    DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_budgets (
+    user_id             TEXT    PRIMARY KEY,
+    request_token_limit INTEGER NOT NULL,
+    task_token_limit    INTEGER NOT NULL,
+    agent_token_limit   INTEGER NOT NULL,
+    global_token_limit  INTEGER NOT NULL,
+    updated_at          TEXT    NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS budget_config (
@@ -208,6 +218,7 @@ _COLUMNS = (
     "status",
     "error_detail",
     "language",
+    "user_id",
 )
 
 _INSERT_SQL = (
@@ -251,6 +262,7 @@ def _record_to_row(record: UsageRecord) -> tuple:
         record.status.value if isinstance(record.status, RequestStatus) else record.status,
         record.error_detail,
         getattr(record, "language", None) or "unknown",
+        getattr(record, "user_id", None),
     )
 
 
@@ -259,7 +271,7 @@ def _row_to_record(row: tuple) -> UsageRecord:
     (
         request_id, model, provider, started_at_str, duration_ms,
         prompt_tokens, completion_tokens, total_tokens,
-        tokens_are_estimated_int, status_str, error_detail, language,
+        tokens_are_estimated_int, status_str, error_detail, language, user_id,
     ) = row
 
     # Parse timestamp — stored as ISO-8601 UTC string.
@@ -280,6 +292,7 @@ def _row_to_record(row: tuple) -> UsageRecord:
         status=RequestStatus(status_str),
         error_detail=error_detail,
         language=language or "unknown",
+        user_id=user_id,
     )
 
 
@@ -337,6 +350,19 @@ class LedgerDB:
                     "ALTER TABLE usage_ledger ADD COLUMN language TEXT NOT NULL DEFAULT 'unknown'"
                 )
                 logger.info("ledger migration added usage_ledger.language column")
+            # Safe additive Phase 5 migration: associate records with user_id without touching historical rows.
+            for tbl in (
+                "usage_ledger",
+                "budget_history",
+                "loop_events",
+                "protection_events",
+                "system_alerts",
+                "optimization_runs",
+            ):
+                tcols = {row[1] for row in self._conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if "user_id" not in tcols:
+                    self._conn.execute(f"ALTER TABLE {tbl} ADD COLUMN user_id TEXT DEFAULT NULL")
+                    logger.info("ledger migration added %s.user_id column", tbl)
             logger.info("ledger db_path=%s initialized", db_path)
         except sqlite3.Error as exc:
             # Do not expose the exception message directly — it may
@@ -435,6 +461,63 @@ class LedgerDB:
                 }
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to read budget configuration.") from exc
+
+    def get_user_budget_config(self, user_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT request_token_limit, task_token_limit, agent_token_limit, "
+                    "global_token_limit, updated_at FROM user_budgets WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                if not row:
+                    return None
+                return {
+                    "request_token_limit": row[0],
+                    "task_token_limit": row[1],
+                    "agent_token_limit": row[2],
+                    "global_token_limit": row[3],
+                    "updated_at": row[4],
+                }
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to read user budget configuration.") from exc
+
+    def save_user_budget_config(
+        self,
+        *,
+        user_id: str,
+        request_token_limit: int,
+        task_token_limit: int,
+        agent_token_limit: int,
+        global_token_limit: int,
+        updated_at: str,
+    ) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO user_budgets "
+                    "(user_id, request_token_limit, task_token_limit, agent_token_limit, global_token_limit, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET "
+                    "request_token_limit=excluded.request_token_limit, "
+                    "task_token_limit=excluded.task_token_limit, "
+                    "agent_token_limit=excluded.agent_token_limit, "
+                    "global_token_limit=excluded.global_token_limit, "
+                    "updated_at=excluded.updated_at",
+                    (
+                        user_id,
+                        request_token_limit,
+                        task_token_limit,
+                        agent_token_limit,
+                        global_token_limit,
+                        updated_at,
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save user budget configuration.") from exc
 
     def save_budget_config(
         self,

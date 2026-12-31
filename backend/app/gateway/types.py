@@ -39,6 +39,7 @@ class GatewayRequest:
     agent_id: str = "default"
     task_id: str = "default"
     language: str | None = None
+    user_id: str | None = None
 
 
 @dataclass(frozen=True)

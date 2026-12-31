@@ -93,6 +93,7 @@ class UsageRecord:
     status: RequestStatus
     error_detail: Optional[str] = field(default=None)   # None on SUCCESS
     language: str = field(default="unknown")
+    user_id: Optional[str] = field(default=None)
 
     def as_dict(self) -> dict:
         """Return a plain dict suitable for logging or future DB insertion."""
@@ -108,6 +109,7 @@ class UsageRecord:
             "tokens_are_estimated": self.tokens_are_estimated,
             "status":              self.status.value,
             "language":            self.language,
+            "user_id":             self.user_id,
             "error_detail":        self.error_detail,
         }
 
@@ -209,6 +211,7 @@ def record_success(
     completion_tokens: int,
     total_tokens: int,
     language: str = "unknown",
+    user_id: Optional[str] = None,
 ) -> UsageRecord:
     """
     Create and store a SUCCESS record.
@@ -229,6 +232,7 @@ def record_success(
         status=RequestStatus.SUCCESS,
         error_detail=None,
         language=language or "unknown",
+        user_id=user_id,
     )
     store.record(entry)
     return entry
@@ -244,6 +248,7 @@ def record_failure(
     status: RequestStatus,
     error_detail: str,
     language: str = "unknown",
+    user_id: Optional[str] = None,
 ) -> UsageRecord:
     """
     Create and store a FAILURE record (zero token counts).
@@ -263,6 +268,7 @@ def record_failure(
         status=status,
         error_detail=error_detail,
         language=language or "unknown",
+        user_id=user_id,
     )
     store.record(entry)
     return entry

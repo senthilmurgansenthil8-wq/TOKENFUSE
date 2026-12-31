@@ -11,14 +11,15 @@ Policies configured here are genuinely enforced in gateway dispatch():
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from app.engines.circuit_breaker import CircuitState
 from app.engines.runtime_monitor import runtime_monitor
 from app.gateway import _default_budget_guardian, _default_circuit_breaker, reset_circuit_breaker
+from app.security.auth import AuthenticatedUser, require_admin, require_authenticated_user
 
 router = APIRouter()
 
@@ -79,11 +80,16 @@ class ProtectionOverviewResponse(BaseModel):
     summary="Runtime protection status, active policies, and enforcement events.",
     tags=["Protection"],
 )
-def get_protection(limit: int = Query(default=100, ge=1, le=200)) -> ProtectionOverviewResponse:
+def get_protection(
+    limit: int = Query(default=100, ge=1, le=200),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> ProtectionOverviewResponse:
     cfg = runtime_monitor.protection_config
     cb_state = _default_circuit_breaker.state
     bg_snap = _default_budget_guardian.snapshot()
     events = runtime_monitor.list_protection_events(limit=limit)
+    if user is not None and not user.is_admin:
+        events = [e for e in events if e.get("agent_id") == f"user:{user.user_id}"]
     rpm = runtime_monitor.current_requests_per_minute()
 
     if not cfg.enabled:
@@ -163,7 +169,10 @@ def get_protection(limit: int = Query(default=100, ge=1, le=200)) -> ProtectionO
     summary="Update and persist runtime protection policies (immediately enforced).",
     tags=["Protection"],
 )
-def update_protection_config(body: ProtectionConfigIn) -> Dict[str, Any]:
+def update_protection_config(
+    body: ProtectionConfigIn,
+    _admin: Optional[AuthenticatedUser] = Depends(require_admin),
+) -> Dict[str, Any]:
     cfg = runtime_monitor.update_protection_config(
         enabled=body.enabled,
         max_requests_per_minute=body.max_requests_per_minute,
@@ -178,6 +187,8 @@ def update_protection_config(body: ProtectionConfigIn) -> Dict[str, Any]:
     summary="Manually reset the runtime provider circuit breaker to CLOSED.",
     tags=["Protection"],
 )
-def reset_breaker() -> Dict[str, Any]:
+def reset_breaker(
+    _admin: Optional[AuthenticatedUser] = Depends(require_admin),
+) -> Dict[str, Any]:
     reset_circuit_breaker()
     return {"status": "reset", "circuit_breaker_state": _default_circuit_breaker.state.value}

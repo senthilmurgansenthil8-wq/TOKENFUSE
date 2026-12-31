@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -13,9 +13,9 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/cards/Badge';
 import { sendGatewayChat } from '@/services/gatewayService';
-import { fetchSupportedLanguages } from '@/services/telemetryService';
+import { fetchModelsCatalog, fetchSupportedLanguages } from '@/services/telemetryService';
 import { getApiBaseUrl, hasSessionApiToken, setSessionApiToken } from '@/services/apiClient';
-import { API_ENDPOINTS } from '@/services/config';
+import { API_ENDPOINTS, ENV_CONFIG } from '@/services/config';
 import { formatCurrency, formatLatency } from '@/utils/format';
 import { useAppState } from '@/hooks/useAppState';
 import type { ChatGatewayMessage, GatewayMeteringMeta } from '@/types/api';
@@ -30,19 +30,70 @@ interface ConversationEntry {
   roundTripMs?: number;
 }
 
-const MODEL_PRESETS = ['mock-v1'];
+const FALLBACK_MODELS = [
+  { id: 'gpt-4o-mini', model: 'gpt-4o-mini', provider: 'openai', available: false, availability_reason: 'OpenAI credentials are not configured.', is_mock: false },
+  { id: 'gpt-4.1-mini', model: 'gpt-4.1-mini', provider: 'openai', available: false, availability_reason: 'OpenAI credentials are not configured.', is_mock: false },
+  { id: 'gpt-4.1', model: 'gpt-4.1', provider: 'openai', available: false, availability_reason: 'OpenAI credentials are not configured.', is_mock: false },
+  { id: 'gpt-4o', model: 'gpt-4o', provider: 'openai', available: false, availability_reason: 'OpenAI credentials are not configured.', is_mock: false },
+  { id: 'claude-haiku-5-5', model: 'claude-haiku-5-5', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
+  { id: 'claude-sonnet-5-6', model: 'claude-sonnet-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
+  { id: 'claude-opus-5-6', model: 'claude-opus-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
+  { id: 'mock-v1', model: 'mock-v1', provider: 'mock-provider', available: true, availability_reason: 'Mock provider ready (local development/testing only).', is_mock: true },
+];
+
+const PROVIDER_LABELS: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic Claude',
+  'mock-provider': 'Mock (Dev/Test)',
+};
 
 export function AiChatPage() {
   const queryClient = useQueryClient();
   const { useMockData } = useAppState();
   const [messages, setMessages] = useState<ConversationEntry[]>([]);
   const [input, setInput] = useState('');
+  const [selectedProvider, setSelectedProvider] = useState('mock-provider');
   const [model, setModel] = useState('mock-v1');
   const [language, setLanguage] = useState('auto');
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const hasInitializedRef = useRef(false);
+
+  const modelsQuery = useQuery({
+    queryKey: ['models', 'catalog', useMockData],
+    queryFn: fetchModelsCatalog,
+    enabled: !useMockData,
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (hasInitializedRef.current || !modelsQuery.data?.models?.length) return;
+    hasInitializedRef.current = true;
+    const models = modelsQuery.data.models;
+    const preferred =
+      models.find((m) => m.available && !m.is_mock) ??
+      models.find((m) => m.available) ??
+      models[0];
+    if (preferred) {
+      setSelectedProvider(preferred.provider);
+      setModel(preferred.id);
+    }
+  }, [modelsQuery.data]);
+
+  const catalogModels = modelsQuery.data?.models?.length ? modelsQuery.data.models : FALLBACK_MODELS;
+  const providerOptions = Array.from(new Set(catalogModels.map((m) => m.provider)));
+  const modelsForProvider = catalogModels.filter((m) => m.provider === selectedProvider);
+  const activeModelInfo = catalogModels.find((m) => m.id === model) ?? modelsForProvider[0];
+
+  const handleProviderChange = (nextProvider: string) => {
+    setSelectedProvider(nextProvider);
+    const matching = catalogModels.filter((m) => m.provider === nextProvider);
+    if (matching.length > 0 && !matching.some((m) => m.id === model)) {
+      setModel(matching[0].id);
+    }
+  };
 
   const languagesQuery = useQuery({
     queryKey: ['languages', 'supported', useMockData],
@@ -87,6 +138,43 @@ export function AiChatPage() {
       }));
 
     try {
+      if (useMockData || !ENV_CONFIG.hasConfiguredBackend) {
+        const words = Math.max(1, text.split(/\s+/).length);
+        const demoReply =
+          'Static Demo Preview (no backend connected): TOKENFUSE routes requests to configured providers and meters token usage, loop detection, and budgets.';
+        const outWords = demoReply.split(/\s+/).length;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `demo_${Date.now()}`,
+            role: 'assistant',
+            content: demoReply,
+            timestamp: new Date().toISOString(),
+            httpStatus: 200,
+            roundTripMs: 12,
+            meta: {
+              requestId: `demo-${Date.now()}`,
+              traceId: `demo-${Date.now()}`,
+              provider: 'static-demo',
+              model: 'demo-preview',
+              language: language === 'auto' ? 'unknown' : language,
+              inputTokens: words,
+              outputTokens: outWords,
+              totalTokens: words + outWords,
+              costUsd: 0,
+              currency: 'USD',
+              pricingVersion: 'static-demo (simulated)',
+              latencyMs: 12,
+              signature: 'static-demo',
+              loopDetected: false,
+              storageSource: 'mock',
+            },
+          },
+        ]);
+        scrollToEnd();
+        return;
+      }
+
       const response = await sendGatewayChat(
         {
           model: model.trim() || 'mock-v1',
@@ -148,50 +236,80 @@ export function AiChatPage() {
         <div className="flex items-start gap-2.5">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-tf-primary" />
           <div className="space-y-0.5">
-            <p>
-              <strong>Verified Backend Endpoint:</strong> Sending messages to{' '}
-              <code className="rounded bg-[#0A0A0A] px-1.5 py-0.5 font-mono text-[11px] text-white">
-                POST {getApiBaseUrl()}
-                {API_ENDPOINTS.chatCompletions}
-              </code>
-              .
-            </p>
+            {useMockData || !ENV_CONFIG.hasConfiguredBackend ? (
+              <p>
+                <strong>Static Demo Mode (No Backend Connected):</strong> Responses below are local
+                simulated previews, not live OpenAI/Anthropic API calls.
+              </p>
+            ) : (
+              <p>
+                <strong>Verified Backend Endpoint:</strong> Sending messages to{' '}
+                <code className="rounded bg-[#0A0A0A] px-1.5 py-0.5 font-mono text-[11px] text-white">
+                  POST {getApiBaseUrl()}
+                  {API_ENDPOINTS.chatCompletions}
+                </code>
+                .
+              </p>
+            )}
           <p className="text-[11px] text-[#A1A1AA]">
-            Use logical model <code>mock-v1</code> for the local shared backend.
+            Select OpenAI, Anthropic Claude, or Mock (dev/test only). API keys stay strictly on the backend.
           </p>
           </div>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px]">
+          <Badge tone={activeModelInfo?.is_mock ? 'orange' : activeModelInfo?.available ? 'green' : 'red'}>
+            {activeModelInfo?.is_mock
+              ? 'MOCK / DEV ONLY'
+              : activeModelInfo?.available
+                ? `${selectedProvider} Ready`
+                : `${selectedProvider} Key Missing`}
+          </Badge>
           <Badge tone="cyan">Tokens: {totalSessionTokens.toLocaleString('en-US')}</Badge>
           <Badge tone="green">Cost: {formatCurrency(totalSessionCost, 'USD', 6)}</Badge>
         </div>
       </div>
 
       {/* Model & session auth bar */}
-      <div className="tf-surface grid grid-cols-1 gap-3 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium text-[#A1A1AA]">Model</span>
-          <input
-            list="ai-chat-models"
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-white focus:border-tf-primary"
-          />
-          <datalist id="ai-chat-models">
-            {MODEL_PRESETS.map((m) => (
-              <option key={m} value={m} />
+      <div className="tf-surface grid grid-cols-1 gap-3 rounded-2xl p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <label className="block space-y-1 text-xs lg:col-span-2">
+          <span className="block whitespace-nowrap font-medium text-[#A1A1AA]">Provider</span>
+          <select
+            value={selectedProvider}
+            onChange={(e) => handleProviderChange(e.target.value)}
+            aria-label="AI Provider"
+            className="h-9 w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 text-xs text-white focus:border-tf-primary"
+          >
+            {providerOptions.map((prov) => (
+              <option key={prov} value={prov}>
+                {PROVIDER_LABELS[prov] ?? prov}
+              </option>
             ))}
-          </datalist>
+          </select>
         </label>
 
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium text-[#A1A1AA]">Language (optional)</span>
+        <label className="block space-y-1 text-xs lg:col-span-2">
+          <span className="block whitespace-nowrap font-medium text-[#A1A1AA]">Model</span>
+          <select
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            aria-label="AI Model"
+            className="h-9 w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 font-mono text-xs text-white focus:border-tf-primary"
+          >
+            {modelsForProvider.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id} {m.is_mock ? '(mock)' : m.available ? '(ready)' : '(key missing)'}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block space-y-1 text-xs lg:col-span-2">
+          <span className="block whitespace-nowrap font-medium text-[#A1A1AA]">Language (optional)</span>
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
             aria-label="Programming language metadata"
-            className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-tf-primary"
+            className="h-9 w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 text-xs text-white focus:border-tf-primary"
           >
             <option value="auto">Auto-detect (13 languages)</option>
             {(languagesQuery.data?.languages ?? []).map((l) => (
@@ -202,9 +320,9 @@ export function AiChatPage() {
           </select>
         </label>
 
-        <label className="block space-y-1 text-xs">
-          <span className="flex items-center gap-1 font-medium text-[#A1A1AA]">
-            <KeyRound className="h-3 w-3" />
+        <label className="block space-y-1 text-xs sm:col-span-1 lg:col-span-4">
+          <span className="flex items-center gap-1 whitespace-nowrap font-medium text-[#A1A1AA]">
+            <KeyRound className="h-3 w-3 shrink-0" />
             Session API Key (memory only)
           </span>
           <input
@@ -212,12 +330,13 @@ export function AiChatPage() {
             autoComplete="off"
             value={apiKeyDraft}
             onChange={(e) => applySessionKey(e.target.value)}
-            placeholder={hasSessionApiToken() ? 'Key loaded in memory' : 'Required if AUTH_ENABLED=true'}
-            className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 py-2 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-tf-primary"
+            placeholder={hasSessionApiToken() ? 'Key loaded in memory' : 'Optional bearer key (required if AUTH_ENABLED=true)'}
+            aria-label="Session API Key"
+            className="h-9 w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 font-mono text-xs text-white placeholder:text-zinc-600 focus:border-tf-primary"
           />
         </label>
 
-        <div className="flex items-end">
+        <div className="flex items-end sm:col-span-1 lg:col-span-2">
           <button
             type="button"
             onClick={() => {
@@ -225,7 +344,7 @@ export function AiChatPage() {
               setErrorBanner(null);
             }}
             disabled={messages.length === 0 && !errorBanner}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-tf-secondary/35 bg-tf-secondary/10 px-3 py-2 text-xs font-medium text-tf-secondary-text transition hover:bg-tf-secondary/20 disabled:opacity-40"
+            className="inline-flex h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-tf-secondary/35 bg-tf-secondary/10 px-3 text-xs font-medium text-tf-secondary-text transition hover:bg-tf-secondary/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear Conversation
@@ -296,14 +415,15 @@ export function AiChatPage() {
                 {m.meta && (
                   <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2 font-mono text-[10px]">
                     <Badge tone="cyan">{m.meta.requestId}</Badge>
-                    <Badge tone="slate">
+                    <Badge tone={m.meta.storageSource === 'mock' ? 'orange' : 'slate'}>
                       {m.meta.provider} / {m.meta.model}
+                      {m.meta.storageSource === 'mock' ? ' (MOCK)' : ''}
                     </Badge>
                     {m.meta.language && (
                       <Badge tone="cyan">lang: {m.meta.language}</Badge>
                     )}
                     <Badge tone="purple">
-                      In {m.meta.inputTokens} • Out {m.meta.outputTokens} • Total {m.meta.totalTokens}
+                      In {m.meta.inputTokens} • Out {m.meta.outputTokens} • Total {m.meta.totalTokens} ({m.meta.storageSource === 'mock' ? 'est.' : 'exact'})
                     </Badge>
                     <Badge tone="green">
                       {formatCurrency(m.meta.costUsd, m.meta.currency || 'USD', 6)}

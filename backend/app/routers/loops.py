@@ -10,11 +10,12 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.engines.loop_detector import Outcome
 from app.engines.runtime_monitor import runtime_monitor
+from app.security.auth import AuthenticatedUser, assert_resource_owner, require_admin, require_authenticated_user
 
 router = APIRouter()
 
@@ -94,8 +95,11 @@ def get_loops(
     severity: Optional[Literal["confirmed", "suspected"]] = Query(default=None),
     status: Optional[Literal["active", "investigating", "resolved"]] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=200),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> LoopsOverviewResponse:
     all_events = runtime_monitor.list_loop_events(limit=limit)
+    if user is not None and not user.is_admin:
+        all_events = [e for e in all_events if e.get("agent_id") == f"user:{user.user_id}"]
     filtered = all_events
     if severity:
         filtered = [e for e in filtered if e["severity"] == severity]
@@ -142,7 +146,10 @@ def get_loops(
     summary="Update configurable loop detection thresholds (persisted).",
     tags=["Loop Detection"],
 )
-def update_loop_config(body: LoopConfigIn) -> Dict[str, Any]:
+def update_loop_config(
+    body: LoopConfigIn,
+    _admin: Optional[AuthenticatedUser] = Depends(require_admin),
+) -> Dict[str, Any]:
     cfg = runtime_monitor.update_loop_config(
         threshold=body.threshold,
         window_seconds=body.window_seconds,
@@ -156,7 +163,18 @@ def update_loop_config(body: LoopConfigIn) -> Dict[str, Any]:
     summary="Update loop event triage status (active/investigating/resolved).",
     tags=["Loop Detection"],
 )
-def update_loop_event_status(event_id: str, body: LoopStatusIn) -> Dict[str, Any]:
+def update_loop_event_status(
+    event_id: str,
+    body: LoopStatusIn,
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    if user is not None and not user.is_admin:
+        events = runtime_monitor.list_loop_events(limit=500)
+        match = next((e for e in events if e.get("event_id") == event_id), None)
+        if match is not None:
+            owner = match.get("agent_id", "")
+            resource_uid = owner[5:] if owner.startswith("user:") else None
+            assert_resource_owner(user=user, resource_user_id=resource_uid)
     updated = runtime_monitor.update_loop_status(event_id, body.status)
     if not updated:
         raise HTTPException(status_code=404, detail=f"Loop event '{event_id}' not found.")
@@ -168,12 +186,16 @@ def update_loop_event_status(event_id: str, body: LoopStatusIn) -> Dict[str, Any
     summary="Submit a structural agent action event for real-time loop detection.",
     tags=["Loop Detection"],
 )
-def analyze_action(body: LoopAnalyzeIn) -> Dict[str, Any]:
+def analyze_action(
+    body: LoopAnalyzeIn,
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    scoped_agent = f"user:{user.user_id}" if (user is not None and not user.is_admin) else body.agent_id
     event = runtime_monitor.observe_request_for_loop(
         request_id="analyze",
         model=body.model,
         provider=body.provider,
-        agent_id=body.agent_id,
+        agent_id=scoped_agent,
         task_id=body.task_id,
         messages_count=1,
         message_fingerprint=body.action_id,

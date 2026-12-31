@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useAppState } from '@/hooks/useAppState';
+import { useAuth } from '@/contexts/AuthContext';
 import { SeverityBadge } from '@/components/cards/Badge';
 import { GlobalSearchBox } from './GlobalSearchBox';
 import { formatRelativeTime } from '@/utils/format';
@@ -41,6 +42,7 @@ export function TopNavbar({
     checkBackendConnection,
     isCheckingBackend,
   } = useAppState();
+  const { authRequired, user: authUser, logout } = useAuth();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -265,12 +267,16 @@ export function TopNavbar({
                   onClick={() => {
                     setProfileOpen(false);
                     setGlobalSearch('');
-                    navigate('/');
+                    if (authRequired) {
+                      logout();
+                    } else {
+                      navigate('/');
+                    }
                   }}
                   className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#A1A1AA] transition hover:bg-[#171717] hover:text-white"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  Return to Dashboard
+                  {authRequired ? `Sign Out (${authUser?.username ?? 'user'})` : 'Return to Dashboard'}
                 </button>
               </div>
             </div>

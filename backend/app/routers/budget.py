@@ -21,9 +21,9 @@ Security
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.engines.budget_guardian import BudgetConfig, BudgetSnapshot, TokenBudgetGuardian
@@ -31,6 +31,7 @@ from app.engines.runtime_monitor import runtime_monitor
 from app.gateway import _default_budget_guardian, tracker as _tracker
 from app.logging_config import get_logger
 from app.models import BudgetOverviewResponse, BudgetScopeStatus
+from app.security.auth import AuthenticatedUser, require_authenticated_user
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -72,13 +73,21 @@ def _guardian() -> TokenBudgetGuardian:
 # GET /api/v1/budget
 # ---------------------------------------------------------------------------
 
+def _user_consumed_tokens(user_id: str) -> int:
+    ledger = _tracker.store._ledger
+    records = ledger.load_all() if ledger is not None else _tracker.store.all_records()
+    return sum(r.total_tokens for r in records if getattr(r, "user_id", None) == user_id)
+
+
 @router.get(
     "/budget",
     response_model=BudgetOverviewResponse,
     summary="Token budget guardian state across global, task and agent scopes.",
     tags=["Budget"],
 )
-def budget_overview() -> BudgetOverviewResponse:
+def budget_overview(
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> BudgetOverviewResponse:
     """
     Return the current token-budget accounting snapshot.
 
@@ -86,6 +95,34 @@ def budget_overview() -> BudgetOverviewResponse:
     percentages are computed over configured hard limits.
     """
     overview = _guardian().overview()
+    if user is not None and not user.is_admin:
+        ledger = _tracker.store._ledger
+        ucfg = ledger.get_user_budget_config(user.user_id) if ledger is not None else None
+        limit_global = ucfg["global_token_limit"] if ucfg else overview.global_budget.configured_budget
+        limit_req = ucfg["request_token_limit"] if ucfg else overview.request_token_limit
+        consumed = _user_consumed_tokens(user.user_id)
+        remaining = max(0, limit_global - consumed)
+        pct = round((consumed / limit_global) * 100.0, 4) if limit_global > 0 else 0.0
+        warning = "exceeded" if consumed >= limit_global else ("critical" if pct >= 90 else ("warning" if pct >= 75 else "normal"))
+        user_snap = BudgetScopeStatus(
+            scope=f"user:{user.user_id}",
+            scope_kind="agent",
+            configured_budget_tokens=limit_global,
+            consumed_tokens=consumed,
+            reserved_tokens=0,
+            remaining_tokens=remaining,
+            utilization_pct=pct,
+            warning_level=warning,
+            blocked_request_count=0,
+            recommendation=None,
+        )
+        return BudgetOverviewResponse(
+            global_budget=user_snap,
+            tasks=[],
+            agents=[user_snap],
+            request_token_limit=limit_req,
+        )
+
     return BudgetOverviewResponse(
         global_budget=_snapshot_to_status(overview.global_budget),
         tasks=[_snapshot_to_status(s) for s in overview.tasks.values()],
@@ -103,7 +140,10 @@ def budget_overview() -> BudgetOverviewResponse:
     summary="Update and persist token budget limits (never resets consumption).",
     tags=["Budget"],
 )
-def update_budget_config(body: BudgetConfigIn) -> Dict[str, Any]:
+def update_budget_config(
+    body: BudgetConfigIn,
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     try:
         new_cfg = BudgetConfig(
             request_token_limit=body.request_token_limit,
@@ -114,10 +154,46 @@ def update_budget_config(body: BudgetConfigIn) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    g = _guardian()
-    g.configure(new_cfg)
     now = datetime.now(tz=timezone.utc).isoformat()
     ledger = _tracker.store._ledger
+    if user is not None and not user.is_admin:
+        if ledger is not None:
+            ledger.save_user_budget_config(
+                user_id=user.user_id,
+                request_token_limit=new_cfg.request_token_limit,
+                task_token_limit=new_cfg.task_token_limit,
+                agent_token_limit=new_cfg.agent_token_limit,
+                global_token_limit=new_cfg.global_token_limit,
+                updated_at=now,
+            )
+        consumed = _user_consumed_tokens(user.user_id)
+        remaining = max(0, new_cfg.global_token_limit - consumed)
+        pct = round((consumed / new_cfg.global_token_limit) * 100.0, 4) if new_cfg.global_token_limit > 0 else 0.0
+        return {
+            "status": "updated",
+            "config": {
+                "request_token_limit": new_cfg.request_token_limit,
+                "task_token_limit": new_cfg.task_token_limit,
+                "agent_token_limit": new_cfg.agent_token_limit,
+                "global_token_limit": new_cfg.global_token_limit,
+                "updated_at": now,
+            },
+            "global_budget": BudgetScopeStatus(
+                scope=f"user:{user.user_id}",
+                scope_kind="agent",
+                configured_budget_tokens=new_cfg.global_token_limit,
+                consumed_tokens=consumed,
+                reserved_tokens=0,
+                remaining_tokens=remaining,
+                utilization_pct=pct,
+                warning_level="normal",
+                blocked_request_count=0,
+                recommendation=None,
+            ).model_dump(),
+        }
+
+    g = _guardian()
+    g.configure(new_cfg)
     if ledger is not None:
         ledger.save_budget_config(
             request_token_limit=new_cfg.request_token_limit,
@@ -158,6 +234,11 @@ def update_budget_config(body: BudgetConfigIn) -> Dict[str, Any]:
     summary="List persisted budget configuration changes and threshold/block events.",
     tags=["Budget"],
 )
-def get_budget_history(limit: int = Query(default=100, ge=1, le=200)) -> Dict[str, Any]:
+def get_budget_history(
+    limit: int = Query(default=100, ge=1, le=200),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     entries: List[Dict[str, Any]] = runtime_monitor.list_budget_history(limit=limit)
+    if user is not None and not user.is_admin:
+        entries = [e for e in entries if e.get("scope") == f"user:{user.user_id}"]
     return {"total": len(entries), "events": entries}

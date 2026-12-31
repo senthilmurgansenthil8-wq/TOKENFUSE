@@ -22,7 +22,9 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import agent, alerts, analytics, budget, chat, comparison, health, languages, loops, models, protection
+from app.routers import agent, alerts, analytics, auth, budget, chat, comparison, health, languages, loops, models, protection
+from app.security.auth import validate_auth_startup_config
+from app.security.middleware import PublicApiProtectionMiddleware
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -45,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
         settings.app_version,
         settings.environment,
     )
+    validate_auth_startup_config()
 
     # Attach the persistent ledger to the shared UsageStore and RuntimeMonitor
     # so usage, configs, loops, protection events, alerts, and optimization
@@ -151,12 +154,14 @@ app.add_middleware(
     allow_headers=_CORS_ALLOW_HEADERS,
     allow_credentials=False,
 )
+app.add_middleware(PublicApiProtectionMiddleware)
 
 # ---------------------------------------------------------------------------
 # Routers
 # ---------------------------------------------------------------------------
 
 app.include_router(health.router, tags=["Health"])
+app.include_router(auth.router, prefix="/api/v1", tags=["Auth"])
 app.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
 app.include_router(models.router, prefix="/api/v1", tags=["Models"])
 app.include_router(languages.router, prefix="/api/v1", tags=["Languages"])

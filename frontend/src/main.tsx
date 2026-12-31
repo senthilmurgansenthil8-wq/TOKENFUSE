@@ -6,6 +6,17 @@ import { applyThemeToDocument } from './utils/theme';
 import App from './App';
 import './index.css';
 
+// Restore GitHub Pages 404.html SPA redirect before React Router mounts
+try {
+  const redirectPath = sessionStorage.getItem('tf_spa_redirect');
+  if (redirectPath) {
+    sessionStorage.removeItem('tf_spa_redirect');
+    window.history.replaceState(null, '', redirectPath);
+  }
+} catch {
+  // Ignore storage access errors
+}
+
 // Synchronously restore persisted theme before first React render
 try {
   const raw = localStorage.getItem('tokenfuse.preferences.v1');
@@ -28,7 +39,7 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <App />
       </BrowserRouter>
     </QueryClientProvider>

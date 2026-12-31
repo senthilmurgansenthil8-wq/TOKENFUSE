@@ -125,9 +125,17 @@ class ChatResponse(BaseModel):
     estimated_usage: TokenUsage = Field(
         ...,
         description=(
-            "Estimated token usage. "
-            "Labelled 'estimated' because the mock provider approximates counts."
+            "Legacy token usage field retained for API compatibility "
+            "(estimated for mock-v1; exact for real providers)."
         ),
+    )
+    usage: Optional[TokenUsage] = Field(
+        default=None,
+        description="Authoritative token usage returned by the provider.",
+    )
+    tokens_are_estimated: bool = Field(
+        default=True,
+        description="True when token counts are mock estimates; False for exact provider counts.",
     )
     provider: str = Field(..., description="Name of the provider that served the request.")
     language: str = Field(

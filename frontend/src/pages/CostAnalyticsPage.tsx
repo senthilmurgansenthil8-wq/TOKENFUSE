@@ -155,7 +155,7 @@ export function CostAnalyticsPage() {
             </label>
             <label className="space-y-1">
               <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Provider</span>
-              <input type="text" value={pProvider} onChange={(e) => setPProvider(e.target.value)} className="w-36 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
+              <input type="text" aria-label="Provider" value={pProvider} onChange={(e) => setPProvider(e.target.value)} className="w-36 rounded-lg border border-slate-700/60 bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-white" />
             </label>
             <label className="space-y-1">
               <span className="block text-[10px] uppercase tracking-wider text-[#A1A1AA]">Input $/1M</span>
