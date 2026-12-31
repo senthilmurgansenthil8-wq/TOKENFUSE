@@ -15,7 +15,9 @@ from __future__ import annotations
 import time
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.gateway import (
     BudgetError,
@@ -27,6 +29,7 @@ from app.gateway import (
 from app.gateway.types import GatewayRequest
 from app.logging_config import get_logger
 from app.models import ChatRequest, ChatResponse
+from app.security.auth import AuthenticatedUser, require_authenticated_user
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -38,7 +41,10 @@ logger = get_logger(__name__)
     summary="Send a chat request to the TOKENFUSE gateway.",
     response_description="The assistant reply together with estimated token usage.",
 )
-async def chat(request: ChatRequest) -> ChatResponse:
+async def chat(
+    request: ChatRequest,
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> ChatResponse:
     """
     Route a chat-completion request through the TOKENFUSE gateway.
 
@@ -63,7 +69,9 @@ async def chat(request: ChatRequest) -> ChatResponse:
         model=request.model,
         messages=request.messages,
         max_tokens=request.max_tokens or 256,
+        agent_id=f"user:{user.user_id}" if user is not None else "default",
         language=request.language,
+        user_id=user.user_id if user is not None else None,
     )
 
     try:
@@ -75,7 +83,10 @@ async def chat(request: ChatRequest) -> ChatResponse:
     except InterventionBlockedError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ProviderError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 502),
+            detail=str(exc),
+        ) from exc
 
     elapsed_ms = (time.perf_counter() - t_start) * 1000
 
@@ -94,6 +105,8 @@ async def chat(request: ChatRequest) -> ChatResponse:
         model=gw_response.model_name,
         message=gw_response.message,
         estimated_usage=gw_response.usage,
+        usage=gw_response.usage,
+        tokens_are_estimated=(gw_response.provider_name == "mock-provider"),
         provider=gw_response.provider_name,
         language=gw_response.language,
     )

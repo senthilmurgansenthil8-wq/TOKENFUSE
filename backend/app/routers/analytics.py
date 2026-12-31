@@ -42,6 +42,7 @@ from app.engines.cost import PRICING_REGISTRY, CostStatus, calculate
 from app.engines.language import SUPPORTED_LANGUAGES, display_name_for
 from app.engines.runtime_monitor import runtime_monitor
 from app.logging_config import get_logger
+from app.security.auth import AuthenticatedUser, require_admin, require_authenticated_user
 from app.models import (
     CostSummary,
     ProviderModelStats,
@@ -162,6 +163,16 @@ def _compute_cost_summary(records: List[UsageRecord]) -> CostSummary:
 # GET /api/v1/usage
 # ---------------------------------------------------------------------------
 
+def _scope_records_for_user(
+    records: List[UsageRecord],
+    user: Optional[AuthenticatedUser],
+) -> List[UsageRecord]:
+    """Isolate usage records to the authenticated user (admins see all)."""
+    if user is None or user.is_admin:
+        return records
+    return [r for r in records if getattr(r, "user_id", None) == user.user_id]
+
+
 @router.get(
     "/usage",
     response_model=UsageListResponse,
@@ -181,6 +192,7 @@ def list_usage(
     status: Optional[str] = Query(default=None, description="Filter by request status."),
     language: Optional[str] = Query(default=None, description="Filter by programming language id."),
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> UsageListResponse:
     """
     Return a paginated list of usage records.
@@ -197,7 +209,7 @@ def list_usage(
             detail=f"Invalid status '{status}'. Valid values: {sorted(valid_statuses)}",
         )
 
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
     filtered = _apply_filters(all_records, provider, model, status, language)
     total = len(filtered)
 
@@ -229,6 +241,7 @@ def usage_summary(
     status: Optional[str] = Query(default=None),
     language: Optional[str] = Query(default=None),
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> UsageSummaryResponse:
     """
     Return aggregate totals across all stored records.
@@ -243,7 +256,7 @@ def usage_summary(
             detail=f"Invalid status '{status}'. Valid values: {sorted(valid_statuses)}",
         )
 
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
     filtered = _apply_filters(all_records, provider, model, status, language)
 
     successful = [r for r in filtered if r.status == RequestStatus.SUCCESS]
@@ -272,11 +285,12 @@ def usage_summary(
 )
 def usage_by_provider(
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> UsageByProviderResponse:
     """
     Return per-provider/model aggregates across all stored records.
     """
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
 
     # Group by (provider, model)
     groups: dict[tuple[str, str], list[UsageRecord]] = {}
@@ -328,8 +342,9 @@ class PricingConfigIn(BaseModel):
 )
 def token_analytics(
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> Dict[str, Any]:
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
     daily: Dict[str, Dict[str, int]] = defaultdict(lambda: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
     monthly: Dict[str, Dict[str, int]] = defaultdict(lambda: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "requests": 0})
     by_provider: Dict[str, Dict[str, Any]] = {}
@@ -392,8 +407,9 @@ def token_analytics(
 )
 def cost_analytics(
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> Dict[str, Any]:
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
     registry = runtime_monitor.get_effective_pricing_registry()
 
     total_input_cost = Decimal("0")
@@ -495,7 +511,9 @@ def cost_analytics(
     summary="List configurable provider/model pricing entries (USD per 1M tokens).",
     tags=["Analytics"],
 )
-def get_pricing() -> Dict[str, Any]:
+def get_pricing(
+    _user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     return {"currency": "USD", "pricing": runtime_monitor.get_pricing_table()}
 
 
@@ -504,7 +522,10 @@ def get_pricing() -> Dict[str, Any]:
     summary="Configure estimated pricing for a provider/model (persisted in SQLite).",
     tags=["Analytics"],
 )
-def set_pricing(body: PricingConfigIn) -> Dict[str, Any]:
+def set_pricing(
+    body: PricingConfigIn,
+    _admin: Optional[AuthenticatedUser] = Depends(require_admin),
+) -> Dict[str, Any]:
     try:
         inp = Decimal(body.input_per_million_usd)
         out = Decimal(body.output_per_million_usd)
@@ -535,8 +556,9 @@ def set_pricing(body: PricingConfigIn) -> Dict[str, Any]:
 )
 def language_analytics(
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> Dict[str, Any]:
-    all_records = _load_records(ledger)
+    all_records = _scope_records_for_user(_load_records(ledger), user)
     buckets: Dict[str, Dict[str, Any]] = {}
     grand_tokens = 0
 

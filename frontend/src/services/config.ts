@@ -1,8 +1,19 @@
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const rawSocketBase = (import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
+const isProdBuild = import.meta.env.PROD;
+const hasExplicitBackend = rawApiBase.length > 0;
+const explicitMockFlag = import.meta.env.VITE_USE_MOCK_DATA;
+
 export const ENV_CONFIG = {
-  apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, ''),
-  socketUrl: (import.meta.env.VITE_SOCKET_URL || 'http://localhost:8000').replace(/\/+$/, ''),
+  // Never silently fall back to http://localhost:8000 in production builds.
+  apiBaseUrl: hasExplicitBackend ? rawApiBase : isProdBuild ? '' : 'http://localhost:8000',
+  socketUrl: rawSocketBase || (hasExplicitBackend ? rawApiBase : isProdBuild ? '' : 'http://localhost:8000'),
+  hasConfiguredBackend: hasExplicitBackend || !isProdBuild,
   enableSocket: String(import.meta.env.VITE_ENABLE_SOCKET).toLowerCase() === 'true',
-  useMockDataDefault: String(import.meta.env.VITE_USE_MOCK_DATA ?? 'false').toLowerCase() === 'true',
+  useMockDataDefault:
+    explicitMockFlag !== undefined
+      ? String(explicitMockFlag).toLowerCase() === 'true'
+      : isProdBuild && !hasExplicitBackend,
 } as const;
 
 /**

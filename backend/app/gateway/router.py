@@ -14,24 +14,28 @@ No other file needs to change.
 from __future__ import annotations
 
 from types import ModuleType
-from typing import Dict, FrozenSet
+from typing import Any, Dict, FrozenSet
 
 from app.providers import mock as _mock
+from app.providers.anthropic_provider import ANTHROPIC_MODELS, AnthropicProviderAdapter
+from app.providers.openai_provider import OPENAI_MODELS, OpenAIProviderAdapter
 from app.logging_config import get_logger
 
 logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Provider registry
-# Map: logical model name → provider module.
-# A provider module must expose:
+# Map: logical model name → provider module or adapter instance.
+# A provider must expose:
 #   PROVIDER_NAME: str
 #   MODEL_NAME:    str
 #   generate(messages, max_tokens) -> tuple[Message, TokenUsage]
 # ---------------------------------------------------------------------------
 
-_PROVIDER_MAP: Dict[str, ModuleType] = {
+_PROVIDER_MAP: Dict[str, Any] = {
     "mock-v1": _mock,
+    **{m: OpenAIProviderAdapter(model=m) for m in OPENAI_MODELS},
+    **{m: AnthropicProviderAdapter(model=m) for m in ANTHROPIC_MODELS},
 }
 
 # Derived automatically — single source of truth.
@@ -42,7 +46,7 @@ class UnsupportedModelError(Exception):
     """Raised when the requested model is not in the provider registry."""
 
 
-def get_provider(model: str) -> ModuleType:
+def get_provider(model: str) -> Any:
     """
     Return the provider module for *model*.
 

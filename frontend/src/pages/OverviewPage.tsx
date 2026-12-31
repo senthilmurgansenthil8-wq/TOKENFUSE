@@ -282,7 +282,7 @@ export function OverviewPage() {
             <Wallet className="h-5 w-5 text-[#4ADE80]" />
             <div>
               <p className="text-sm font-semibold text-white">Budget Overview</p>
-              <p className="text-xs text-[#A1A1AA]">Read-only utilization &amp; alerts</p>
+              <p className="text-xs text-[#A1A1AA]">Budget limits, utilization &amp; alerts</p>
             </div>
           </div>
           <ArrowRight className="h-4 w-4 text-[#A1A1AA] transition-transform group-hover:translate-x-0.5" />

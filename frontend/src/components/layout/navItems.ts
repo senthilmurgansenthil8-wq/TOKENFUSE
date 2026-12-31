@@ -55,7 +55,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     path: '/budget',
     label: 'Budget',
-    subtitle: 'Read-only budget overview, utilization percentage, and cost alert posture',
+    subtitle: 'Configure token budget limits, track utilization, and review budget alerts',
     icon: Wallet,
   },
   {

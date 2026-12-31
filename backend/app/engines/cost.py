@@ -83,6 +83,36 @@ PRICING_REGISTRY: Dict[str, PricingEntry] = {
         input_per_million=_d("0.00"),
         output_per_million=_d("0.00"),
     ),
+    # OpenAI published rates (USD per 1M tokens)
+    "gpt-4o-mini": PricingEntry(
+        input_per_million=_d("0.15"),
+        output_per_million=_d("0.60"),
+    ),
+    "gpt-4o": PricingEntry(
+        input_per_million=_d("2.50"),
+        output_per_million=_d("10.00"),
+    ),
+    "gpt-4.1-mini": PricingEntry(
+        input_per_million=_d("0.40"),
+        output_per_million=_d("1.60"),
+    ),
+    "gpt-4.1": PricingEntry(
+        input_per_million=_d("2.00"),
+        output_per_million=_d("8.00"),
+    ),
+    # Anthropic Claude published rates (USD per 1M tokens)
+    "claude-haiku-5-5": PricingEntry(
+        input_per_million=_d("0.10"),
+        output_per_million=_d("0.50"),
+    ),
+    "claude-sonnet-5-6": PricingEntry(
+        input_per_million=_d("2.00"),
+        output_per_million=_d("10.00"),
+    ),
+    "claude-opus-5-6": PricingEntry(
+        input_per_million=_d("4.00"),
+        output_per_million=_d("20.00"),
+    ),
 }
 
 _MILLION = Decimal("1_000_000")

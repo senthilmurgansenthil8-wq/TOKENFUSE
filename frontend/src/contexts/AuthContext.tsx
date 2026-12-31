@@ -1,0 +1,177 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  completeCognitoPkceCallback,
+  fetchAuthConfig,
+  fetchAuthMe,
+  loginWithDevCredentials,
+  logoutSession,
+  startCognitoPkceFlow,
+  type AuthConfig,
+  type AuthUser,
+} from '@/services/authService';
+import { setSessionApiToken } from '@/services/apiClient';
+import { ENV_CONFIG } from '@/services/config';
+
+interface AuthContextValue {
+  config: AuthConfig | null;
+  user: AuthUser | null;
+  isLoading: boolean;
+  error: string | null;
+  authRequired: boolean;
+  isAuthenticated: boolean;
+  loginDev: (username: string, email?: string) => Promise<void>;
+  loginCognito: () => Promise<void>;
+  signupCognito: () => Promise<void>;
+  logout: () => void;
+  clearError: () => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      try {
+        if (!ENV_CONFIG.hasConfiguredBackend) {
+          if (!active) return;
+          const staticCfg: AuthConfig = {
+            auth_mode: 'none',
+            auth_required: false,
+            cognito_region: '',
+            cognito_user_pool_id: '',
+            cognito_app_client_id: '',
+            cognito_domain: '',
+            dev_login_enabled: false,
+          };
+          setConfig(staticCfg);
+          setUser({
+            authenticated: false,
+            user_id: null,
+            username: 'static-demo',
+            email: null,
+            groups: [],
+            is_admin: false,
+            auth_mode: 'none',
+          });
+          return;
+        }
+        const cfg = await fetchAuthConfig();
+        if (!active) return;
+        setConfig(cfg);
+
+        if (!cfg.auth_required) {
+          setUser({
+            authenticated: false,
+            user_id: null,
+            username: 'local-dev',
+            email: null,
+            groups: [],
+            is_admin: false,
+            auth_mode: cfg.auth_mode,
+          });
+          return;
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get('code');
+        const state = params.get('state');
+        if (cfg.auth_mode === 'cognito' && code) {
+          const me = await completeCognitoPkceCallback(cfg, code, state);
+          if (!active) return;
+          setUser(me);
+          window.history.replaceState({}, document.title, '/');
+          return;
+        }
+
+        try {
+          const me = await fetchAuthMe();
+          if (active && me.authenticated) {
+            setUser(me);
+          }
+        } catch {
+          if (active) setUser(null);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Unable to initialize authentication.');
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loginDev = useCallback(async (username: string, email?: string) => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      const me = await loginWithDevCredentials(username, email);
+      setUser(me);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Development sign-in failed.');
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const loginCognito = useCallback(async () => {
+    if (!config) return;
+    setError(null);
+    await startCognitoPkceFlow(config, 'login');
+  }, [config]);
+
+  const signupCognito = useCallback(async () => {
+    if (!config) return;
+    setError(null);
+    await startCognitoPkceFlow(config, 'signup');
+  }, [config]);
+
+  const logout = useCallback(() => {
+    setSessionApiToken(null);
+    setUser(null);
+    setError(null);
+    logoutSession(config);
+  }, [config]);
+
+  const authRequired = Boolean(config?.auth_required);
+  const isAuthenticated = !authRequired || Boolean(user?.authenticated);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        config,
+        user,
+        isLoading,
+        error,
+        authRequired,
+        isAuthenticated,
+        loginDev,
+        loginCognito,
+        signupCognito,
+        logout,
+        clearError: () => setError(null),
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}

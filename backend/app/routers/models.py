@@ -70,7 +70,18 @@ def list_models() -> ModelCatalogResponse:
         provider_name = getattr(mod, "PROVIDER_NAME", "unknown") if mod is not None else "unknown"
         model_name = getattr(mod, "MODEL_NAME", logical_model) if mod is not None else logical_model
         has_generate = mod is not None and callable(getattr(mod, "generate", None))
-        is_mock = provider_name == "mock-provider"
+        is_mock = bool(getattr(mod, "IS_MOCK", provider_name == "mock-provider"))
+        is_avail_fn = getattr(mod, "is_available", None)
+        available = bool(has_generate and (is_avail_fn() if callable(is_avail_fn) else True))
+        reason_fn = getattr(mod, "availability_reason", None)
+        if callable(reason_fn):
+            availability_reason = str(reason_fn())
+        elif has_generate and is_mock:
+            availability_reason = "Mock provider ready (local development/testing only)."
+        elif has_generate:
+            availability_reason = "Provider module ready."
+        else:
+            availability_reason = "Provider callable unavailable."
 
         p_entry = pricing_by_model.get(model_name) or pricing_by_model.get(logical_model)
         pricing_out = (
@@ -90,12 +101,8 @@ def list_models() -> ModelCatalogResponse:
                 id=logical_model,
                 model=model_name,
                 provider=provider_name,
-                available=has_generate,
-                availability_reason=(
-                    "Mock provider ready (local deterministic mode)."
-                    if (has_generate and is_mock)
-                    else ("Provider module ready." if has_generate else "Provider callable unavailable.")
-                ),
+                available=available,
+                availability_reason=availability_reason,
                 is_mock=is_mock,
                 max_tokens_ceiling=4096,
                 pricing=pricing_out,

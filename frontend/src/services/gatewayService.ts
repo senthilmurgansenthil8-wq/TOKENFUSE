@@ -15,6 +15,12 @@ interface SharedBackendChatResponse {
     completion_tokens: number;
     total_tokens: number;
   };
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+  tokens_are_estimated?: boolean;
   provider: string;
   language?: string;
 }
@@ -66,11 +72,12 @@ export async function sendGatewayChat(
     });
     const data = res.data;
     const roundTripMs = Math.round(performance.now() - start);
-    const usage = data.estimated_usage ?? {
+    const usage = data.usage ?? data.estimated_usage ?? {
       prompt_tokens: 0,
       completion_tokens: 0,
       total_tokens: 0,
     };
+    const isMock = data.tokens_are_estimated ?? data.provider === 'mock-provider';
 
     return {
       replyText: data.message?.content ?? JSON.stringify(data, null, 2),
@@ -89,11 +96,11 @@ export async function sendGatewayChat(
         totalTokens: usage.total_tokens,
         costUsd: 0,
         currency: 'USD',
-        pricingVersion: 'estimated (usage summary holds simulated USD)',
+        pricingVersion: isMock ? 'simulated (mock-v1)' : 'actual (provider-reported)',
         latencyMs: roundTripMs,
         signature: data.request_id,
         loopDetected: false,
-        storageSource: data.provider.includes('mock') ? 'mock' : 'live',
+        storageSource: isMock ? 'mock' : 'live',
       },
     };
   } catch (err) {
@@ -101,12 +108,25 @@ export async function sendGatewayChat(
       if (err.code === 'ECONNABORTED') {
         throw new Error('Chat request timed out waiting for the backend.');
       }
-      if (err.response?.status === 400) {
-        const detail = (err.response.data as { detail?: string } | undefined)?.detail;
-        throw new Error(detail || 'Bad request (HTTP 400). Use model "mock-v1" for the local backend.');
+      const status = err.response?.status;
+      const detail = (err.response?.data as { detail?: string } | undefined)?.detail;
+      if (status === 400) {
+        throw new Error(detail || 'Bad request (HTTP 400). Check the selected model and message format.');
       }
-      if (err.response?.status === 503) {
-        throw new Error('HTTP 503 — Request blocked by TOKENFUSE intervention / circuit breaker.');
+      if (status === 401) {
+        throw new Error(detail || 'Provider authentication failed (HTTP 401). Configure the provider API key on the backend.');
+      }
+      if (status === 429) {
+        throw new Error(detail || 'Provider rate limit exceeded (HTTP 429). Please retry shortly.');
+      }
+      if (status === 502) {
+        throw new Error(detail || 'AI provider returned an upstream error (HTTP 502).');
+      }
+      if (status === 503) {
+        throw new Error(detail || 'HTTP 503 — Request blocked by TOKENFUSE intervention / circuit breaker.');
+      }
+      if (status === 504) {
+        throw new Error(detail || 'AI provider request timed out (HTTP 504).');
       }
     }
     throw err instanceof Error ? err : new Error('Failed to send chat request to the backend.');
