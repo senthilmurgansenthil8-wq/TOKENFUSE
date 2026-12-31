@@ -66,9 +66,12 @@ class TestEndToEndFlow:
             **_ids("e2e-budget-cap"),
         }
         body = client.post(ENDPOINT, json=payload).json()
-        assert body["status"] == "failed"
-        assert body["history"][0]["attempts"] == 2
-        assert "BudgetError" in body["history"][0]["error"]
+        # Integrated baseline (39d4935 gateway) maps a hard budget block to
+        # an immediate TRIP/stopped run (gateway_blocked, no futile retry).
+        assert body["status"] == "stopped"
+        assert body["history"][0]["attempts"] == 1
+        assert body["history"][0]["decision"] == "trip"
+        assert "4096" in body["history"][0]["error"]
 
     def test_legitimate_retry_over_http(self, client) -> None:
         body = client.post(
