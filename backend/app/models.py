@@ -305,3 +305,156 @@ class BudgetOverviewResponse(BaseModel):
     tasks: List[BudgetScopeStatus]
     agents: List[BudgetScopeStatus]
     request_token_limit: int = Field(..., ge=1)
+
+
+# ---------------------------------------------------------------------------
+# Autonomous agent models  (Phase 6 — POST /api/v1/agent/runs)
+# ---------------------------------------------------------------------------
+
+class AgentRunRequest(BaseModel):
+    """
+    POST /api/v1/agent/runs request body.
+
+    ``task`` is split into subtasks by the existing TaskPlanner
+    (lines / ``;`` / `` then ``, optional registered ``"<tool>:"``
+    prefixes).  ``agent_id``/``task_id`` scope backend loop detection
+    and budget accounting; fresh IDs are generated when omitted.
+    ``model``/``max_tokens`` apply to LLM steps (only ``mock-v1``
+    exists); ``max_steps``/``max_retries`` bound execution.
+    ``default_tool`` names a registered tool for steps without a
+    prefix (None → LLM steps).
+
+    There is deliberately **no** signals/loop field: loop detection
+    results are computed server-side from live execution context and
+    are never accepted from the caller as authoritative.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    task: str = Field(..., min_length=1, max_length=32_768,
+                      description="Task text to plan and execute.")
+    agent_id: Optional[str] = Field(
+        default=None, min_length=1, max_length=64,
+        description="Optional agent identity scope; server default if omitted.",
+    )
+    task_id: Optional[str] = Field(
+        default=None, min_length=1, max_length=64,
+        description="Optional task identity scope; generated if omitted.",
+    )
+    model: str = Field(
+        default="mock-v1", min_length=1, max_length=64,
+        examples=["mock-v1"],
+        description="Logical model for LLM steps (only mock-v1 exists).",
+    )
+    max_tokens: int = Field(
+        default=256, ge=1, le=4096,
+        description="Maximum tokens per LLM step.",
+    )
+    max_steps: Optional[int] = Field(
+        default=None, ge=1, le=100,
+        description="Max subtasks to execute; agent default if omitted.",
+    )
+    max_retries: Optional[int] = Field(
+        default=None, ge=0, le=10,
+        description="Retries per subtask after the first attempt.",
+    )
+    default_tool: Optional[str] = Field(
+        default=None, min_length=1, max_length=64,
+        description="Registered tool for steps without a tool prefix.",
+    )
+
+    @field_validator("task")
+    @classmethod
+    def task_must_not_be_blank(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("task must not be blank.")
+        return stripped
+
+    @field_validator("agent_id", "task_id")
+    @classmethod
+    def ids_must_be_well_formed(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("id must not be blank.")
+        if any(ch.isspace() for ch in stripped):
+            raise ValueError("id must not contain whitespace.")
+        return stripped
+
+    @field_validator("default_tool")
+    @classmethod
+    def default_tool_must_be_well_formed(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        stripped = v.strip()
+        if not stripped or any(ch.isspace() for ch in stripped):
+            raise ValueError("default_tool must be a single tool name.")
+        return stripped
+
+
+class AgentStepOut(BaseModel):
+    """One executed subtask's final record (execution history entry)."""
+
+    model_config = {"extra": "forbid"}
+
+    subtask_id: str
+    description: str
+    tool_name: Optional[str] = None
+    attempts: int = Field(..., ge=0)
+    success: bool
+    output: Optional[str] = None
+    error: Optional[str] = None
+    decision: Optional[str] = Field(
+        default=None,
+        description="Backend decision value (allow/nudge/throttle/...), if any.",
+    )
+    decision_source: Optional[str] = Field(
+        default=None,
+        description="'gateway_blocked' or 'derived_from_signals' when known.",
+    )
+    attempt_errors: List[str] = Field(default_factory=list)
+
+
+class AgentSubTaskOut(BaseModel):
+    """Final per-subtask state from the executed plan."""
+
+    model_config = {"extra": "forbid"}
+
+    id: str
+    description: str
+    tool_name: Optional[str] = None
+    status: str = Field(..., description="pending|running|completed|failed")
+    attempts: int = Field(..., ge=0)
+    result: Optional[str] = None
+    error: Optional[str] = None
+
+
+class AgentPlanOut(BaseModel):
+    """Serialised view of the executed TaskPlan (no internal objects)."""
+
+    model_config = {"extra": "forbid"}
+
+    task: str
+    progress: float = Field(..., ge=0.0, le=1.0)
+    subtasks: List[AgentSubTaskOut] = Field(default_factory=list)
+
+
+class AgentRunResponse(BaseModel):
+    """POST /api/v1/agent/runs response body — structured run result."""
+
+    model_config = {"extra": "forbid"}
+
+    agent_id: str
+    task_id: str
+    status: str = Field(
+        ..., description="completed|failed|stopped"
+    )
+    progress: float = Field(..., ge=0.0, le=1.0)
+    outputs: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    reason: str = ""
+    history: List[AgentStepOut] = Field(default_factory=list)
+    steps: List[AgentSubTaskOut] = Field(default_factory=list)
+    plan: AgentPlanOut

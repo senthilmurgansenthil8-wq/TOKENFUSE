@@ -1,6 +1,7 @@
 import {
   Activity,
   Bell,
+  Bot,
   Coins,
   Cpu,
   GitCompareArrows,
@@ -83,6 +84,12 @@ export const NAV_ITEMS: NavItem[] = [
     subtitle: 'Prioritized incidents, thresholds, acknowledgements, and history',
     icon: Bell,
     badgeKey: 'alerts',
+  },
+  {
+    path: '/agent',
+    label: 'Autonomous Agent',
+    subtitle: 'Plan and execute autonomous agent tasks via POST /api/v1/agent/runs',
+    icon: Bot,
   },
   {
     path: '/settings',

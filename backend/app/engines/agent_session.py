@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
+from app.engines.decision import DecisionInput
 from app.engines.loop_detector import (
     ActionEvent,
     LoopDetectionResult,
@@ -173,6 +174,15 @@ class AgentExecutionContext:
         """Run loop detection over this context's recorded actions."""
         return self._detector.detect()
 
+    def clear_loop_history(self) -> None:
+        """
+        Reset the loop detector's window (Phase 4, Fix 2 — RECOVER).
+
+        Uses the existing LoopDetector.clear().  ``action_history`` is
+        preserved for auditing; only detection evidence is cleared.
+        """
+        self._detector.clear()
+
 
 # ---------------------------------------------------------------------------
 # Adapter
@@ -274,6 +284,12 @@ class AgentExecutionAdapter:
         model: str = "mock-v1",
         max_tokens: int = 256,
         request_id: Optional[str] = None,
+        signals: Optional[DecisionInput] = None,
+        loop_result: Optional[LoopDetectionResult] = None,
+        budget_remaining_pct: Optional[float] = None,
+        cost_spike_factor: Optional[float] = None,
+        request_rate_pct: Optional[float] = None,
+        task_progress: Optional[float] = None,
     ) -> GatewayResponse:
         """
         Send one LLM request through the gateway dispatch() function.
@@ -292,11 +308,40 @@ class AgentExecutionAdapter:
         * Exceptions are re-raised verbatim — no retries, no recovery,
           no swallowing (Phase 3 territory).
 
+        Optional decision signals (Phase 2, backward compatible)
+        ----------------------------------------------------------
+        ``signals`` is forwarded to dispatch() using its actual keyword
+        signature ``dispatch(request, *, signals=...)`` so caller-computed
+        runtime pressure (notably a ``LoopDetectionResult``) reaches the
+        backend decision engine instead of being dropped.  Individual
+        fields (``loop_result``, ``budget_remaining_pct``,
+        ``cost_spike_factor``, ``request_rate_pct``) may be supplied
+        instead; when any is given (and ``signals`` is not) a
+        ``DecisionInput`` is built from them, with explicit individual
+        fields taking precedence over the corresponding ``signals``
+        fields.  When no signal is supplied at all the dispatch callable
+        is invoked exactly as before — ``dispatch_fn(request)`` with no
+        ``signals`` keyword — preserving existing behaviour (including
+        compatibility with single-argument dispatch stubs).
+
+        ``task_progress`` (Phase 4, Fix 1) is recorded on the SUCCESS
+        action event only, so advancing progress exempts legitimate
+        repeated LLM calls from loop detection; failures never record
+        progress.  Omitted (None) preserves previous behaviour.
+
         Returns
         -------
         GatewayResponse
             The gateway's response (message, usage, provider metadata).
         """
+        effective_signals = self._effective_signals(
+            signals,
+            loop_result=loop_result,
+            budget_remaining_pct=budget_remaining_pct,
+            cost_spike_factor=cost_spike_factor,
+            request_rate_pct=request_rate_pct,
+        )
+
         rid = request_id if request_id else str(uuid.uuid4())
         gateway_request = GatewayRequest(
             request_id=rid,
@@ -308,7 +353,12 @@ class AgentExecutionAdapter:
         )
 
         try:
-            response = self._dispatch_fn(gateway_request)
+            if effective_signals is None:
+                response = self._dispatch_fn(gateway_request)
+            else:
+                response = self._dispatch_fn(
+                    gateway_request, signals=effective_signals
+                )
         except Exception as exc:
             context.record_action(
                 self.LLM_CALL_ACTION_ID,
@@ -317,5 +367,86 @@ class AgentExecutionAdapter:
             )
             raise exc
 
-        context.record_action(self.LLM_CALL_ACTION_ID, Outcome.SUCCESS)
+        # task_progress is recorded only on success (Phase 4, Fix 1):
+        # successful steps report advancing progress so the loop
+        # detector's progress exemption applies to legitimate repeated
+        # LLM calls.  Failed attempts never record progress, so they
+        # cannot falsely appear productive.  Default None preserves
+        # the pre-existing behaviour exactly.
+        context.record_action(
+            self.LLM_CALL_ACTION_ID, Outcome.SUCCESS, task_progress=task_progress
+        )
         return response
+
+    def clear_loop_history(self, context: AgentExecutionContext) -> None:
+        """
+        Clear the context's loop-detector history (Phase 4, Fix 2).
+
+        Delegates to the existing LoopDetector.clear().  The context's
+        ``action_history`` audit trail is deliberately preserved — only
+        the detector's sliding-window evidence is reset, which is the
+        backend's RECOVER guidance (``clear_loop_history``).
+        """
+        context.clear_loop_history()
+
+    # ------------------------------------------------------------------
+    # Signal handling (Phase 2)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _effective_signals(
+        signals: Optional[DecisionInput],
+        *,
+        loop_result: Optional[LoopDetectionResult] = None,
+        budget_remaining_pct: Optional[float] = None,
+        cost_spike_factor: Optional[float] = None,
+        request_rate_pct: Optional[float] = None,
+    ) -> Optional[DecisionInput]:
+        """
+        Merge the optional signal arguments into one DecisionInput.
+
+        Returns ``None`` when no signal was supplied at all, so the caller
+        can preserve the exact pre-existing ``dispatch_fn(request)`` call.
+        Explicit individual fields take precedence over the matching
+        ``signals`` field; other ``signals`` fields are preserved.
+        """
+        individual_supplied = any(
+            value is not None
+            for value in (
+                loop_result,
+                budget_remaining_pct,
+                cost_spike_factor,
+                request_rate_pct,
+            )
+        )
+        if signals is None and not individual_supplied:
+            return None
+        if signals is None:
+            return DecisionInput(
+                loop_result=loop_result,
+                budget_remaining_pct=budget_remaining_pct,
+                cost_spike_factor=cost_spike_factor,
+                request_rate_pct=request_rate_pct,
+            )
+        if not individual_supplied:
+            return signals
+        return DecisionInput(
+            loop_result=(
+                loop_result if loop_result is not None else signals.loop_result
+            ),
+            budget_remaining_pct=(
+                budget_remaining_pct
+                if budget_remaining_pct is not None
+                else signals.budget_remaining_pct
+            ),
+            cost_spike_factor=(
+                cost_spike_factor
+                if cost_spike_factor is not None
+                else signals.cost_spike_factor
+            ),
+            request_rate_pct=(
+                request_rate_pct
+                if request_rate_pct is not None
+                else signals.request_rate_pct
+            ),
+        )

@@ -15,6 +15,7 @@ import { RuntimeProtectionPage } from '@/pages/RuntimeProtectionPage';
 import { ComparisonPage } from '@/pages/ComparisonPage';
 import { SystemAlertsPage } from '@/pages/SystemAlertsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { AgentPage } from '@/pages/AgentPage';
 
 function ProtectedRoutes() {
   const { isLoading, isAuthenticated } = useAuth();
@@ -45,6 +46,7 @@ function ProtectedRoutes() {
         <Route path="/comparison" element={<ComparisonPage />} />
         <Route path="/alerts" element={<SystemAlertsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/agent" element={<AgentPage />} />
         <Route path="/auth/callback" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
