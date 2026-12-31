@@ -63,6 +63,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
         model=request.model,
         messages=request.messages,
         max_tokens=request.max_tokens or 256,
+        language=request.language,
     )
 
     try:
@@ -94,4 +95,5 @@ async def chat(request: ChatRequest) -> ChatResponse:
         message=gw_response.message,
         estimated_usage=gw_response.usage,
         provider=gw_response.provider_name,
+        language=gw_response.language,
     )

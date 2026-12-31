@@ -10,12 +10,14 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/cards/Badge';
 import { sendGatewayChat } from '@/services/gatewayService';
+import { fetchSupportedLanguages } from '@/services/telemetryService';
 import { getApiBaseUrl, hasSessionApiToken, setSessionApiToken } from '@/services/apiClient';
 import { API_ENDPOINTS } from '@/services/config';
 import { formatCurrency, formatLatency } from '@/utils/format';
+import { useAppState } from '@/hooks/useAppState';
 import type { ChatGatewayMessage, GatewayMeteringMeta } from '@/types/api';
 
 interface ConversationEntry {
@@ -32,13 +34,22 @@ const MODEL_PRESETS = ['mock-v1'];
 
 export function AiChatPage() {
   const queryClient = useQueryClient();
+  const { useMockData } = useAppState();
   const [messages, setMessages] = useState<ConversationEntry[]>([]);
   const [input, setInput] = useState('');
   const [model, setModel] = useState('mock-v1');
+  const [language, setLanguage] = useState('auto');
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const languagesQuery = useQuery({
+    queryKey: ['languages', 'supported', useMockData],
+    queryFn: fetchSupportedLanguages,
+    enabled: !useMockData,
+    staleTime: 60_000,
+  });
 
   const scrollToEnd = () => {
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
@@ -80,6 +91,7 @@ export function AiChatPage() {
         {
           model: model.trim() || 'mock-v1',
           messages: apiMessages,
+          ...(language !== 'auto' ? { language } : {}),
         },
         { apiKey: apiKeyDraft || undefined },
       );
@@ -173,12 +185,22 @@ export function AiChatPage() {
           </datalist>
         </label>
 
-        <div className="block space-y-1 text-xs">
-          <span className="font-medium text-[#A1A1AA]">Routing Mode</span>
-          <div className="flex h-[34px] items-center rounded-xl border border-white/10 bg-[#0A0A0A]/80 px-3 font-mono text-[11px] text-[#A1A1AA]">
-            Auto-routed by backend gateway
-          </div>
-        </div>
+        <label className="block space-y-1 text-xs">
+          <span className="font-medium text-[#A1A1AA]">Language (optional)</span>
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            aria-label="Programming language metadata"
+            className="w-full rounded-xl border border-white/12 bg-[#0A0A0A] px-3 py-2 text-xs text-white focus:border-tf-primary"
+          >
+            <option value="auto">Auto-detect (13 languages)</option>
+            {(languagesQuery.data?.languages ?? []).map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.display_name}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <label className="block space-y-1 text-xs">
           <span className="flex items-center gap-1 font-medium text-[#A1A1AA]">
@@ -277,6 +299,9 @@ export function AiChatPage() {
                     <Badge tone="slate">
                       {m.meta.provider} / {m.meta.model}
                     </Badge>
+                    {m.meta.language && (
+                      <Badge tone="cyan">lang: {m.meta.language}</Badge>
+                    )}
                     <Badge tone="purple">
                       In {m.meta.inputTokens} • Out {m.meta.outputTokens} • Total {m.meta.totalTokens}
                     </Badge>
