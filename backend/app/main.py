@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.logging_config import configure_logging, get_logger
-from app.routers import alerts, analytics, budget, chat, comparison, health, languages, loops, models, protection
+from app.routers import agent, alerts, analytics, budget, chat, comparison, health, languages, loops, models, protection
 
 # ---------------------------------------------------------------------------
 # Logging must be configured before any logger is used.
@@ -166,3 +166,4 @@ app.include_router(loops.router, prefix="/api/v1", tags=["Loop Detection"])
 app.include_router(protection.router, prefix="/api/v1", tags=["Protection"])
 app.include_router(alerts.router, prefix="/api/v1", tags=["Alerts"])
 app.include_router(comparison.router, prefix="/api/v1", tags=["Comparison"])
+app.include_router(agent.router, prefix="/api/v1", tags=["Agent"])

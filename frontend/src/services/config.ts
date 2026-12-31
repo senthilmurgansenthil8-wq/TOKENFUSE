@@ -34,6 +34,7 @@ export const API_ENDPOINTS = {
   alerts: '/api/v1/alerts',
   alertsMarkAllRead: '/api/v1/alerts/mark-all-read',
   comparison: '/api/v1/comparison',
+  agentRuns: '/api/v1/agent/runs',
 } as const;
 
 /**

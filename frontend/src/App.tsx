@@ -13,6 +13,7 @@ import { RuntimeProtectionPage } from '@/pages/RuntimeProtectionPage';
 import { ComparisonPage } from '@/pages/ComparisonPage';
 import { SystemAlertsPage } from '@/pages/SystemAlertsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { AgentPage } from '@/pages/AgentPage';
 
 export function App() {
   return (
@@ -31,6 +32,7 @@ export function App() {
             <Route path="/comparison" element={<ComparisonPage />} />
             <Route path="/alerts" element={<SystemAlertsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/agent" element={<AgentPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
