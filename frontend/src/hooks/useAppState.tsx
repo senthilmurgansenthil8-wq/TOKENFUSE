@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { pingBackendHealth, setApiBaseUrl } from '@/services/apiClient';
-import { ENV_CONFIG } from '@/services/config';
+import { ENV_CONFIG, resolveMockDataMode } from '@/services/config';
 import { telemetrySocket } from '@/services/socketService';
 import { telemetryService } from '@/services/telemetryService';
 import {
@@ -104,10 +104,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [alertOverrides, setAlertOverrides] = useState<Record<string, AlertOverride>>({});
   const [loopStatusOverrides, setLoopStatusOverrides] = useState<Record<string, LoopStatus>>({});
 
-  const useMockData =
-    preferences.useMockDataOverride !== null
-      ? preferences.useMockDataOverride
-      : ENV_CONFIG.useMockDataDefault;
+  const useMockData = resolveMockDataMode(
+    import.meta.env.PROD,
+    preferences.useMockDataOverride,
+    ENV_CONFIG.useMockDataDefault,
+  );
 
   useEffect(() => {
     try {
