@@ -55,14 +55,26 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     from app.engines.runtime_monitor import runtime_monitor
     from app.gateway.persistence import LedgerError, create_ledger
     from app.gateway import _default_budget_guardian, tracker as _tracker
+    is_prod = (settings.environment or "development").strip().lower() == "production"
+    pg_url = settings.database_url.get_secret_value().strip()
+    if is_prod and not pg_url:
+        logger.error("production_database_url_missing")
+        raise RuntimeError(
+            "Production environment requires DATABASE_URL to be configured for PostgreSQL persistence."
+        )
+
     ledger = None
     try:
-        pg_url = settings.database_url.get_secret_value()
         ledger = create_ledger(settings.db_path, pg_url)
         _tracker.store._ledger = ledger
         runtime_monitor.attach_ledger(ledger, budget_guardian=_default_budget_guardian)
-        logger.info("ledger attached backend=%s", "postgresql" if pg_url.strip() else "sqlite")
-    except LedgerError:
+        logger.info("ledger attached backend=%s", "postgresql" if pg_url else "sqlite")
+    except LedgerError as exc:
+        if is_prod:
+            logger.error("production_ledger_init_failed")
+            raise RuntimeError(
+                "Production environment failed to initialize PostgreSQL persistence."
+            ) from exc
         logger.error(
             "ledger_init_failed: gateway will run without persistence"
         )

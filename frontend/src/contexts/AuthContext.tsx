@@ -85,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const me = await completeCognitoPkceCallback(cfg, code, state);
           if (!active) return;
           setUser(me);
-          window.history.replaceState({}, document.title, '/');
+          window.history.replaceState({}, document.title, import.meta.env.BASE_URL || '/');
           return;
         }
 

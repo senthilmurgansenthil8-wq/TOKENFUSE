@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.config import settings
 from app.gateway import tracker
@@ -185,3 +186,50 @@ class TestAgentAuthIsolationAndRenderCors:
             runs_b = client.get("/api/v1/agent/runs", headers={"Authorization": f"Bearer {tok_b}"}).json()
             assert runs_a["total"] == 1
             assert runs_b["total"] == 0
+
+
+class TestProductionDatabaseFailClosed:
+    def test_production_startup_fails_when_database_url_missing(self, monkeypatch):
+        monkeypatch.setattr(settings, "environment", "production")
+        monkeypatch.setattr(settings, "auth_mode", "cognito")
+        monkeypatch.setattr(settings, "cognito_region", "us-east-1")
+        monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_pool")
+        monkeypatch.setattr(settings, "cognito_app_client_id", "client-123")
+        monkeypatch.setattr(settings, "database_url", SecretStr(""))
+
+        with pytest.raises(RuntimeError, match="DATABASE_URL"):
+            with TestClient(app):
+                pass
+
+    def test_production_startup_fails_when_postgres_init_fails_without_leaking_dsn(
+        self, monkeypatch, caplog
+    ):
+        secret_dsn = "postgresql://admin:super-secret-pg-pass@db.render.internal:5432/prod"
+        monkeypatch.setattr(settings, "environment", "production")
+        monkeypatch.setattr(settings, "auth_mode", "cognito")
+        monkeypatch.setattr(settings, "cognito_region", "us-east-1")
+        monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_pool")
+        monkeypatch.setattr(settings, "cognito_app_client_id", "client-123")
+        monkeypatch.setattr(settings, "database_url", SecretStr(secret_dsn))
+
+        def fail_create_ledger(_db_path: str, _database_url: str):
+            raise LedgerError("PostgreSQL connection failed")
+
+        monkeypatch.setattr("app.gateway.persistence.create_ledger", fail_create_ledger)
+
+        with pytest.raises(RuntimeError, match="PostgreSQL persistence"):
+            with TestClient(app):
+                pass
+
+        assert "super-secret-pg-pass" not in caplog.text
+
+    def test_development_startup_remains_compatible_without_database_url(self, monkeypatch):
+        monkeypatch.setattr(settings, "environment", "development")
+        monkeypatch.setattr(settings, "auth_mode", "none")
+        monkeypatch.setattr(settings, "database_url", SecretStr(""))
+        monkeypatch.setattr(settings, "db_path", ":memory:")
+
+        with TestClient(app) as client:
+            resp = client.get("/health")
+            assert resp.status_code == 200
+            assert resp.json()["status"] == "ok"
