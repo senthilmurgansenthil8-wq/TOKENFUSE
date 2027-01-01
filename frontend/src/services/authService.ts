@@ -1,13 +1,14 @@
 import { apiClient, setSessionApiToken } from './apiClient';
 
 export interface AuthConfig {
-  auth_mode: 'none' | 'dev' | 'cognito';
+  auth_mode: 'none' | 'dev' | 'local' | 'cognito';
   auth_required: boolean;
   cognito_region: string;
   cognito_user_pool_id: string;
   cognito_app_client_id: string;
   cognito_domain: string;
   dev_login_enabled: boolean;
+  local_login_enabled?: boolean;
 }
 
 export interface AuthUser {
@@ -81,6 +82,39 @@ export async function loginWithDevCredentials(username: string, email?: string):
     ...(email?.trim() ? { email: email.trim() } : {}),
   });
   // Store short-lived access token strictly in memory (never localStorage).
+  setSessionApiToken(res.data.access_token);
+  return fetchAuthMe();
+}
+
+export async function loginWithLocalCredentials(username: string, password: string): Promise<AuthUser> {
+  const res = await apiClient.post<{
+    access_token: string;
+    user_id: string;
+    username: string;
+    is_admin: boolean;
+  }>('/api/v1/auth/login', {
+    username: username.trim(),
+    password,
+  });
+  setSessionApiToken(res.data.access_token);
+  return fetchAuthMe();
+}
+
+export async function registerLocalAccount(
+  username: string,
+  password: string,
+  email?: string,
+): Promise<AuthUser> {
+  const res = await apiClient.post<{
+    access_token: string;
+    user_id: string;
+    username: string;
+    is_admin: boolean;
+  }>('/api/v1/auth/register', {
+    username: username.trim(),
+    password,
+    ...(email?.trim() ? { email: email.trim() } : {}),
+  });
   setSessionApiToken(res.data.access_token);
   return fetchAuthMe();
 }

@@ -9,18 +9,25 @@ Authentication endpoints for TOKENFUSE (Phase 5).
 from __future__ import annotations
 
 import hashlib
+import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.gateway import tracker as _tracker
+from app.gateway.persistence import LedgerError
 from app.security.auth import (
     AuthenticatedUser,
+    hash_password,
     issue_dev_token,
+    issue_local_token,
     require_authenticated_user,
     resolve_auth_mode,
+    verify_password,
 )
+from app.security.middleware import rate_limiter
 
 router = APIRouter()
 
@@ -35,6 +42,33 @@ class AuthConfigOut(BaseModel):
     cognito_app_client_id: str = ""
     cognito_domain: str = ""
     dev_login_enabled: bool = False
+    local_login_enabled: bool = False
+
+
+class LocalRegisterRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=8, max_length=128)
+    email: Optional[str] = Field(default=None, max_length=128)
+
+
+class LocalLoginRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class LocalAuthResponse(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    access_token: str
+    token_type: str = "Bearer"
+    expires_in: int
+    user_id: str
+    username: str
+    is_admin: bool = False
 
 
 class DevLoginRequest(BaseModel):
@@ -80,6 +114,119 @@ def get_auth_config() -> AuthConfigOut:
         cognito_app_client_id=settings.cognito_app_client_id.strip() if mode == "cognito" else "",
         cognito_domain=settings.cognito_domain.strip() if mode == "cognito" else "",
         dev_login_enabled=(mode == "dev" and not is_prod),
+        local_login_enabled=(mode == "local"),
+    )
+
+
+@router.post("/auth/register", response_model=LocalAuthResponse, status_code=status.HTTP_201_CREATED, tags=["Auth"])
+def local_register(body: LocalRegisterRequest) -> LocalAuthResponse:
+    """
+    Application-managed user registration (`AUTH_MODE=local`, non-AWS).
+    Always assigns standard `user` role; never trusts role/admin from request input.
+    """
+    mode = resolve_auth_mode()
+    if mode != "local":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Local account registration is disabled.",
+        )
+
+    ledger = _tracker.store._ledger
+    if ledger is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User persistence store is unavailable.",
+        )
+
+    clean_user = body.username.strip().lower()
+    if len(clean_user) < 2:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Username is too short.")
+
+    user_id = f"usr-{uuid.uuid4().hex[:16]}"
+    pw_hash = hash_password(body.password)
+    try:
+        created = ledger.create_user(
+            user_id=user_id,
+            username=clean_user,
+            email=body.email.strip() if body.email else None,
+            password_hash=pw_hash,
+            role="user",
+        )
+    except LedgerError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with that username already exists.",
+        ) from exc
+
+    ttl = max(60, settings.auth_token_ttl_seconds)
+    token = issue_local_token(
+        user_id=created["user_id"],
+        username=created["username"],
+        email=created["email"],
+        role="user",
+        expires_in_seconds=ttl,
+    )
+    return LocalAuthResponse(
+        access_token=token,
+        expires_in=ttl,
+        user_id=created["user_id"],
+        username=created["username"],
+        is_admin=False,
+    )
+
+
+@router.post("/auth/login", response_model=LocalAuthResponse, tags=["Auth"])
+def local_login(body: LocalLoginRequest) -> LocalAuthResponse:
+    """
+    Application-managed password login (`AUTH_MODE=local`, non-AWS)
+    with per-username brute-force protection.
+    """
+    mode = resolve_auth_mode()
+    if mode != "local":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Local login is disabled.",
+        )
+
+    ledger = _tracker.store._ledger
+    if ledger is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User persistence store is unavailable.",
+        )
+
+    norm_user = body.username.strip().lower()
+    allowed, retry_after = rate_limiter.allow(f"login-fail:{norm_user}", 5, window_seconds=300.0)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts for this account. Please retry later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    record = ledger.get_user_by_username(norm_user)
+    if record is None or not verify_password(body.password, record["password_hash"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    role = str(record.get("role") or "user").strip().lower()
+    ttl = max(60, settings.auth_token_ttl_seconds)
+    token = issue_local_token(
+        user_id=record["user_id"],
+        username=record["username"],
+        email=record.get("email"),
+        role=role,
+        expires_in_seconds=ttl,
+    )
+    return LocalAuthResponse(
+        access_token=token,
+        expires_in=ttl,
+        user_id=record["user_id"],
+        username=record["username"],
+        is_admin=(role == "admin"),
     )
 
 

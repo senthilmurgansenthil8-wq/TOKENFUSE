@@ -62,6 +62,15 @@ class LedgerError(Exception):
 # ---------------------------------------------------------------------------
 
 _DDL = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id             TEXT    PRIMARY KEY,
+    username            TEXT    UNIQUE NOT NULL,
+    email               TEXT,
+    password_hash       TEXT    NOT NULL,
+    role                TEXT    NOT NULL DEFAULT 'user',
+    created_at          TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS usage_ledger (
     request_id          TEXT    PRIMARY KEY,
     model               TEXT    NOT NULL,
@@ -1041,6 +1050,66 @@ class LedgerDB:
                 return True
             except sqlite3.Error:
                 return False
+
+    # ------------------------------------------------------------------
+    # Application-managed users (AUTH_MODE=local)
+    # ------------------------------------------------------------------
+
+    def create_user(
+        self,
+        *,
+        user_id: str,
+        username: str,
+        email: Optional[str],
+        password_hash: str,
+        role: str = "user",
+    ) -> Dict[str, Any]:
+        norm_username = username.strip().lower()
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO users (user_id, username, email, password_hash, role, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, norm_username, email, password_hash, role, created_at),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise LedgerError("Username already exists.") from exc
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to create user.") from exc
+        return {
+            "user_id": user_id,
+            "username": norm_username,
+            "email": email,
+            "role": role,
+            "created_at": created_at,
+        }
+
+    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        norm_username = username.strip().lower()
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    """
+                    SELECT user_id, username, email, password_hash, role, created_at
+                    FROM users WHERE username = ?
+                    """,
+                    (norm_username,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to query user.") from exc
+        if row is None:
+            return None
+        return {
+            "user_id": row[0],
+            "username": row[1],
+            "email": row[2],
+            "password_hash": row[3],
+            "role": row[4],
+            "created_at": row[5],
+        }
 
     # ------------------------------------------------------------------
     # Lifecycle
