@@ -30,7 +30,7 @@ export function SystemAlertsPage() {
     markAllAlertsRead,
     useMockData,
   } = useAppState();
-  const { data, isLoading, isError, error, refetch } = useAlerts();
+  const { data, isLoading, isFetching, isError, error, refetch } = useAlerts();
 
   const [severityFilter, setSeverityFilter] = useState<'all' | AlertSeverity>('all');
   const [readFilter, setReadFilter] = useState<'all' | 'unread' | 'read'>('all');
@@ -72,8 +72,10 @@ export function SystemAlertsPage() {
   if (isError) {
     return (
       <ErrorState
+        title="System Alerts API unavailable"
         message={error instanceof Error ? error.message : undefined}
         onRetry={() => void refetch()}
+        isRetrying={isFetching}
       />
     );
   }

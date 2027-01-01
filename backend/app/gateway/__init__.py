@@ -515,6 +515,12 @@ def dispatch(
 
     # 5. Record successful usage (replaces budget.record_usage stub).
     _t = _elapsed_ms(t_perf_start)
+    _provider_mod = router.get_provider(request.model)
+    _tokens_est: Optional[bool] = None
+    if getattr(_provider_mod, "IS_MOCK", False) or response.provider_name == "mock-provider":
+        _tokens_est = True
+    elif hasattr(_provider_mod, "last_usage_was_estimated"):
+        _tokens_est = bool(getattr(_provider_mod, "last_usage_was_estimated"))
     tracker.record_success(
         request_id=request.request_id,
         model=response.model_name,
@@ -526,6 +532,7 @@ def dispatch(
         total_tokens=usage.total_tokens,
         language=detected_lang,
         user_id=request.user_id,
+        tokens_are_estimated=_tokens_est,
     )
 
     # 6. Feed live RuntimeMonitor (only for default gateway calls so isolated

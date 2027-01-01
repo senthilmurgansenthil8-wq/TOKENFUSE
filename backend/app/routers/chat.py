@@ -25,6 +25,7 @@ from app.gateway import (
     ProviderError,
     UnsupportedModelError,
     dispatch,
+    router as gw_router,
 )
 from app.gateway.types import GatewayRequest
 from app.logging_config import get_logger
@@ -100,13 +101,23 @@ async def chat(
         elapsed_ms,
     )
 
+    try:
+        provider_mod = gw_router.get_provider(request.model)
+        tokens_est = (
+            True
+            if (gw_response.provider_name == "mock-provider" or getattr(provider_mod, "IS_MOCK", False))
+            else bool(getattr(provider_mod, "last_usage_was_estimated", False))
+        )
+    except UnsupportedModelError:
+        tokens_est = gw_response.provider_name == "mock-provider"
+
     return ChatResponse(
         request_id=request_id,
         model=gw_response.model_name,
         message=gw_response.message,
         estimated_usage=gw_response.usage,
         usage=gw_response.usage,
-        tokens_are_estimated=(gw_response.provider_name == "mock-provider"),
+        tokens_are_estimated=tokens_est,
         provider=gw_response.provider_name,
         language=gw_response.language,
     )

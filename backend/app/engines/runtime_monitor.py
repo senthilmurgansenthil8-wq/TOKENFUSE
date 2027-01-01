@@ -742,14 +742,20 @@ class RuntimeMonitor:
         with self._lock:
             table: Dict[str, Dict[str, Any]] = {}
             for model_name, entry in PRICING_REGISTRY.items():
+                is_mock_model = model_name == "mock-v1"
+                is_ollama_model = model_name == "ollama-local"
                 table[model_name] = {
                     "model": model_name,
-                    "provider": "mock-provider" if model_name == "mock-v1" else "configured",
+                    "provider": "mock-provider" if is_mock_model else ("ollama" if is_ollama_model else "configured"),
                     "input_per_million": str(entry.input_per_million),
                     "output_per_million": str(entry.output_per_million),
                     "currency": "USD",
-                    "is_simulated": entry.input_per_million == Decimal("0") and entry.output_per_million == Decimal("0"),
-                    "label": "Default mock pricing (simulated)" if model_name == "mock-v1" else "Registry default",
+                    "is_simulated": is_mock_model,
+                    "label": (
+                        "Default mock pricing (simulated)"
+                        if is_mock_model
+                        else ("Local Ollama inference ($0 API cost)" if is_ollama_model else "Registry default")
+                    ),
                     "updated_at": "",
                 }
             for model_name, override in self._pricing_overrides.items():

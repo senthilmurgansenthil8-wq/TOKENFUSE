@@ -83,6 +83,11 @@ PRICING_REGISTRY: Dict[str, PricingEntry] = {
         input_per_million=_d("0.00"),
         output_per_million=_d("0.00"),
     ),
+    # Local Ollama inference — $0 external API cost (real local model).
+    "ollama-local": PricingEntry(
+        input_per_million=_d("0.00"),
+        output_per_million=_d("0.00"),
+    ),
     # OpenAI published rates (USD per 1M tokens)
     "gpt-4o-mini": PricingEntry(
         input_per_million=_d("0.15"),

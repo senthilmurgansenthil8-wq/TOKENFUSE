@@ -4,7 +4,6 @@ import {
   Bot,
   Info,
   KeyRound,
-  Loader2,
   Send,
   ShieldAlert,
   Trash2,
@@ -38,12 +37,14 @@ const FALLBACK_MODELS = [
   { id: 'claude-haiku-5-5', model: 'claude-haiku-5-5', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
   { id: 'claude-sonnet-5-6', model: 'claude-sonnet-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
   { id: 'claude-opus-5-6', model: 'claude-opus-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
+  { id: 'ollama-local', model: 'llama3.2', provider: 'ollama', available: false, availability_reason: 'Ollama is not configured (set OLLAMA_BASE_URL on a local backend).', is_mock: false },
   { id: 'mock-v1', model: 'mock-v1', provider: 'mock-provider', available: true, availability_reason: 'Mock provider ready (local development/testing only).', is_mock: true },
 ];
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic Claude',
+  ollama: 'Ollama (Local)',
   'mock-provider': 'Mock (Dev/Test)',
 };
 
@@ -60,6 +61,7 @@ export function AiChatPage() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const hasInitializedRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const modelsQuery = useQuery({
     queryKey: ['models', 'catalog', useMockData],
@@ -140,8 +142,9 @@ export function AiChatPage() {
     try {
       if (useMockData || !ENV_CONFIG.hasConfiguredBackend) {
         const words = Math.max(1, text.split(/\s+/).length);
-        const demoReply =
-          'Static Demo Preview (no backend connected): TOKENFUSE routes requests to configured providers and meters token usage, loop detection, and budgets.';
+        const demoReply = ENV_CONFIG.hasConfiguredBackend
+          ? 'Demo Mode Preview (switch to Live mode in Settings to call your configured backend): TOKENFUSE routes requests to configured providers and meters token usage, loop detection, and budgets.'
+          : 'Static Demo Preview (no backend connected): TOKENFUSE routes requests to configured providers and meters token usage, loop detection, and budgets.';
         const outWords = demoReply.split(/\s+/).length;
         setMessages((prev) => [
           ...prev,
@@ -175,13 +178,15 @@ export function AiChatPage() {
         return;
       }
 
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       const response = await sendGatewayChat(
         {
           model: model.trim() || 'mock-v1',
           messages: apiMessages,
           ...(language !== 'auto' ? { language } : {}),
         },
-        { apiKey: apiKeyDraft || undefined },
+        { apiKey: apiKeyDraft || undefined, signal: controller.signal },
       );
 
       setMessages((prev) => [
@@ -215,6 +220,7 @@ export function AiChatPage() {
       ]);
       scrollToEnd();
     } finally {
+      abortControllerRef.current = null;
       setIsSending(false);
     }
   };
@@ -374,7 +380,9 @@ export function AiChatPage() {
               <h2 className="text-sm font-semibold text-white">
                 {useMockData || !ENV_CONFIG.hasConfiguredBackend
                   ? 'Start a Static Demo Chat preview'
-                  : 'Start a real AI Gateway session'}
+                  : selectedProvider === 'mock-provider'
+                    ? 'Start a Simulated AI Gateway session (mock-v1)'
+                    : 'Start a real AI Gateway session'}
               </h2>
               <p className="mt-1 max-w-md text-xs text-[#A1A1AA]">
                 Messages are sent directly to your FastAPI backend. Each reply displays the real
@@ -491,18 +499,24 @@ export function AiChatPage() {
               placeholder="Type your message… (Enter to send, Shift+Enter for newline)"
               className="flex-1 resize-none rounded-xl border border-white/12 bg-[#0A0A0A] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-tf-primary"
             />
-            <button
-              type="submit"
-              disabled={isSending || !input.trim()}
-              className="tf-btn-gradient inline-flex h-[42px] shrink-0 items-center gap-2 rounded-xl px-5 text-xs font-semibold disabled:opacity-45"
-            >
-              {isSending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
+            {isSending ? (
+              <button
+                type="button"
+                onClick={() => abortControllerRef.current?.abort()}
+                className="inline-flex h-[42px] shrink-0 items-center gap-2 rounded-xl border border-tf-secondary/45 bg-tf-secondary/12 px-4 text-xs font-semibold text-tf-secondary-text transition hover:bg-tf-secondary/20"
+              >
+                Cancel
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="tf-btn-gradient inline-flex h-[42px] shrink-0 items-center gap-2 rounded-xl px-5 text-xs font-semibold disabled:opacity-45"
+              >
                 <Send className="h-4 w-4" />
-              )}
-              Send
-            </button>
+                Send
+              </button>
+            )}
           </div>
         </form>
       </div>

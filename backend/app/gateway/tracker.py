@@ -212,13 +212,15 @@ def record_success(
     total_tokens: int,
     language: str = "unknown",
     user_id: Optional[str] = None,
+    tokens_are_estimated: Optional[bool] = None,
 ) -> UsageRecord:
     """
     Create and store a SUCCESS record.
 
-    ``tokens_are_estimated`` is set automatically: True when the mock
-    provider handled the request, False otherwise.
+    ``tokens_are_estimated`` defaults to True when the mock provider
+    handled the request and False otherwise, unless explicitly supplied.
     """
+    is_est = (provider == _MOCK_PROVIDER_NAME) if tokens_are_estimated is None else bool(tokens_are_estimated)
     entry = UsageRecord(
         request_id=request_id,
         model=model,
@@ -228,7 +230,7 @@ def record_success(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens,
-        tokens_are_estimated=(provider == _MOCK_PROVIDER_NAME),
+        tokens_are_estimated=is_est,
         status=RequestStatus.SUCCESS,
         error_detail=None,
         language=language or "unknown",

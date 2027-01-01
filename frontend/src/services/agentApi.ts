@@ -1,4 +1,5 @@
-import { API_ENDPOINTS, ENV_CONFIG } from "./config";
+import { getApiBaseUrl, getSessionApiToken } from "./apiClient";
+import { API_ENDPOINTS } from "./config";
 import type { AgentRunRequest, AgentRunResponse } from "@/types/agent";
 
 /** Error carrying HTTP status + parsed 422 field errors when available. */
@@ -37,14 +38,19 @@ function parseFieldErrors(detail: unknown): string[] {
  */
 export async function runAgent(
   request: AgentRunRequest,
-  baseUrl: string = ENV_CONFIG.apiBaseUrl,
+  baseUrl: string = getApiBaseUrl(),
   fetchFn: typeof fetch = fetch,
 ): Promise<AgentRunResponse> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = getSessionApiToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   let response: Response;
   try {
     response = await fetchFn(`${baseUrl}${API_ENDPOINTS.agentRuns}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(request),
     });
   } catch (cause) {
@@ -56,17 +62,30 @@ export async function runAgent(
 
   if (!response.ok) {
     let fieldErrors: string[] = [];
+    let detailMessage: string | undefined;
     try {
-      const body = (await response.json()) as { detail?: unknown };
+      const body = (await response.json()) as { detail?: unknown; message?: string };
       fieldErrors = parseFieldErrors(body?.detail);
+      if (typeof body?.detail === "string" && body.detail.trim()) {
+        detailMessage = body.detail.trim();
+      } else if (typeof body?.message === "string" && body.message.trim()) {
+        detailMessage = body.message.trim();
+      }
     } catch {
       // Non-JSON error body — fall through with status-only error.
     }
     if (response.status === 422) {
       throw new AgentApiError("Please fix the highlighted fields.", 422, fieldErrors);
     }
+    if (response.status === 401 || response.status === 403) {
+      throw new AgentApiError(
+        detailMessage || "Authentication required (HTTP 401). Please sign in first.",
+        response.status,
+        fieldErrors,
+      );
+    }
     throw new AgentApiError(
-      "The server encountered an unexpected error. Please try again later.",
+      detailMessage || "The server encountered an unexpected error. Please try again later.",
       response.status,
       fieldErrors,
     );

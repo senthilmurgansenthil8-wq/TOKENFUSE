@@ -23,6 +23,7 @@ export function AgentTaskForm({ submitting, onSubmit }: AgentTaskFormProps) {
   const [maxSteps, setMaxSteps] = useState("");
   const [maxRetries, setMaxRetries] = useState("");
   const [defaultTool, setDefaultTool] = useState("");
+  const [model, setModel] = useState("mock-v1");
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = (event: FormEvent) => {
@@ -32,7 +33,7 @@ export function AgentTaskForm({ submitting, onSubmit }: AgentTaskFormProps) {
       return;
     }
     setFormError(null);
-    const request: AgentRunRequest = { task: task.trim(), model: "mock-v1" };
+    const request: AgentRunRequest = { task: task.trim(), model };
     if (agentId.trim()) request.agent_id = agentId.trim();
     if (taskId.trim()) request.task_id = taskId.trim();
     if (maxSteps.trim()) request.max_steps = Number.parseInt(maxSteps, 10);
@@ -54,7 +55,19 @@ export function AgentTaskForm({ submitting, onSubmit }: AgentTaskFormProps) {
           placeholder="echo: hello&#10;Explain TOKENFUSE routing"
         />
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div>
+          <label htmlFor="agent-model" className={labelClass}>Model</label>
+          <select
+            id="agent-model"
+            className={inputClass}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            <option value="mock-v1">mock-v1 (Mock / Dev)</option>
+            <option value="ollama-local">ollama-local (Local Ollama, $0 API cost)</option>
+          </select>
+        </div>
         <div>
           <label htmlFor="agent-id" className={labelClass}>Agent ID (optional)</label>
           <input id="agent-id" className={inputClass} value={agentId} onChange={(e) => setAgentId(e.target.value)} />

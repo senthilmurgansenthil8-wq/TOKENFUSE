@@ -357,7 +357,7 @@ export function TokenAnalyticsPage() {
             </button>
           </div>
         }
-        footer={<span>{filteredModels.length} models displayed</span>}
+        footer={<span>{filteredModels.length} {filteredModels.length === 1 ? 'model' : 'models'} displayed</span>}
       >
         {filteredModels.length === 0 ? (
           <div className="p-6">
