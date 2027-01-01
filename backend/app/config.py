@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # Relative paths are resolved from the working directory at startup.
     # Use ":memory:" to disable file persistence (useful in tests).
     db_path: str = "data/usage.db"
+    # Optional PostgreSQL connection string (e.g. Render DATABASE_URL).
+    # When set, PostgresLedgerDB is used instead of SQLite.
+    database_url: SecretStr = SecretStr("")
 
     # External AI provider credentials (read from environment/.env; never logged).
     openai_api_key: SecretStr = SecretStr("")
@@ -59,7 +62,9 @@ class Settings(BaseSettings):
         "http://localhost:3000,"
         "http://127.0.0.1:3000,"
         "http://localhost:5173,"
-        "http://127.0.0.1:5173"
+        "http://127.0.0.1:5173,"
+        "https://senthilmurgansenthil8-wq.github.io,"
+        "https://senthilmurgansenthil8.github.io"
     )
 
 

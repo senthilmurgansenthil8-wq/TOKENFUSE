@@ -69,6 +69,17 @@ export async function pingBackendHealth(): Promise<BackendHealthDetails> {
   const start = performance.now();
   const checkedAt = new Date().toISOString();
 
+  if (!getApiBaseUrl()) {
+    return {
+      reachable: false,
+      endpointUsed: '/health',
+      latencyMs: 0,
+      errorType: 'network',
+      message: 'No backend URL configured (Static Demo Mode).',
+      checkedAt,
+    };
+  }
+
   try {
     const res = await apiClient.get<Record<string, unknown>>(API_ENDPOINTS.healthRoot, {
       timeout: 3_500,

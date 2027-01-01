@@ -197,6 +197,20 @@ CREATE TABLE IF NOT EXISTS optimization_runs (
     estimated_cost_saved_usd  TEXT    NOT NULL,
     status                    TEXT    NOT NULL,
     rationale_json            TEXT    NOT NULL,
+    created_at                TEXT    NOT NULL,
+    user_id                   TEXT    DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    run_id                    TEXT    PRIMARY KEY,
+    agent_id                  TEXT    NOT NULL,
+    task_id                   TEXT    NOT NULL,
+    user_id                   TEXT    DEFAULT NULL,
+    model                     TEXT    NOT NULL,
+    status                    TEXT    NOT NULL,
+    progress                  REAL    NOT NULL,
+    task_summary              TEXT    NOT NULL,
+    result_json               TEXT    NOT NULL,
     created_at                TEXT    NOT NULL
 );
 """
@@ -967,6 +981,67 @@ class LedgerDB:
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to list optimization runs.") from exc
 
+    def save_agent_run(self, run: Dict[str, Any]) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN")
+                self._conn.execute(
+                    "INSERT INTO agent_runs "
+                    "(run_id, agent_id, task_id, user_id, model, status, progress, task_summary, result_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(run_id) DO NOTHING",
+                    (
+                        run["run_id"],
+                        run["agent_id"],
+                        run["task_id"],
+                        run.get("user_id"),
+                        run["model"],
+                        run["status"],
+                        run["progress"],
+                        run["task_summary"],
+                        json.dumps(run.get("result", {})),
+                        run["created_at"],
+                    ),
+                )
+                self._conn.execute("COMMIT")
+            except sqlite3.Error as exc:
+                self._conn.execute("ROLLBACK")
+                raise LedgerError("Failed to save agent run.") from exc
+
+    def list_agent_runs(self, *, user_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._lock:
+            try:
+                if user_id is not None:
+                    rows = self._conn.execute(
+                        "SELECT run_id, agent_id, task_id, user_id, model, status, progress, task_summary, result_json, created_at "
+                        "FROM agent_runs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+                        (user_id, limit),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        "SELECT run_id, agent_id, task_id, user_id, model, status, progress, task_summary, result_json, created_at "
+                        "FROM agent_runs ORDER BY created_at DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                return [
+                    {
+                        "run_id": r[0], "agent_id": r[1], "task_id": r[2], "user_id": r[3],
+                        "model": r[4], "status": r[5], "progress": r[6],
+                        "task_summary": r[7], "result": json.loads(r[8]) if r[8] else {}, "created_at": r[9],
+                    }
+                    for r in rows
+                ]
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to list agent runs.") from exc
+
+    def ping(self) -> bool:
+        with self._lock:
+            try:
+                self._conn.execute("SELECT 1").fetchone()
+                return True
+            except sqlite3.Error:
+                return False
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -984,3 +1059,17 @@ class LedgerDB:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def create_ledger(db_path: str = ":memory:", database_url: str = "") -> Any:
+    """
+    Create the configured ledger backend:
+    - PostgreSQL (`PostgresLedgerDB`) when `database_url` is configured.
+    - SQLite (`LedgerDB`) otherwise (local dev and tests).
+    """
+    cleaned_url = (database_url or "").strip()
+    if cleaned_url:
+        from app.gateway.postgres_persistence import PostgresLedgerDB
+
+        return PostgresLedgerDB(cleaned_url)
+    return LedgerDB(db_path)

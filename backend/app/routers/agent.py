@@ -29,9 +29,11 @@ defaults to the deterministic mock set unless replaced.
 
 from __future__ import annotations
 
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.agent.autonomous_agent import (
     AgentRunResult,
@@ -41,6 +43,7 @@ from app.agent.autonomous_agent import (
 from app.agent.config import AgentConfig
 from app.agent.gateway_adapter import AgentGatewayAdapter
 from app.agent.task_planner import SubTask
+from app.gateway import tracker as _tracker
 from app.logging_config import get_logger
 from app.models import (
     AgentPlanOut,
@@ -49,6 +52,7 @@ from app.models import (
     AgentStepOut,
     AgentSubTaskOut,
 )
+from app.security.auth import AuthenticatedUser, require_authenticated_user
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -130,7 +134,10 @@ def _build_config(request: AgentRunRequest) -> AgentConfig:
     summary="Plan and execute an autonomous agent task.",
     response_description="Structured result of the agent run.",
 )
-def run_agent(request: AgentRunRequest) -> AgentRunResponse:
+def run_agent(
+    request: AgentRunRequest,
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> AgentRunResponse:
     """
     Execute *task* through the autonomous agent.
 
@@ -144,6 +151,11 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     (422, via Pydantic) or unexpected value errors become HTTP errors.
     """
     config = _build_config(request)
+    scoped_agent_id = (
+        f"user:{user.user_id}"
+        if (user is not None and not user.is_admin)
+        else request.agent_id
+    )
     agent = AutonomousAgent(
         config=config,
         gateway_adapter=_gateway_adapter,
@@ -151,7 +163,7 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     logger.info(
         "agent_run_start agent_id=%s task_id=%s model=%s max_steps=%s "
         "max_retries=%s task_chars=%d",
-        request.agent_id or config.agent_id,
+        scoped_agent_id or config.agent_id,
         request.task_id or "<generated>",
         request.model,
         config.max_steps,
@@ -161,7 +173,7 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     try:
         result = agent.run(
             request.task,
-            agent_id=request.agent_id,
+            agent_id=scoped_agent_id,
             task_id=request.task_id,
             default_tool=request.default_tool,
         )
@@ -181,4 +193,43 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
         len(result.history),
         len(result.warnings),
     )
-    return _to_response(result)
+    response = _to_response(result)
+    ledger = _tracker.store._ledger
+    if ledger is not None and hasattr(ledger, "save_agent_run"):
+        try:
+            ledger.save_agent_run(
+                {
+                    "run_id": str(uuid.uuid4()),
+                    "agent_id": response.agent_id,
+                    "task_id": response.task_id,
+                    "user_id": user.user_id if user is not None else None,
+                    "model": config.model,
+                    "status": response.status,
+                    "progress": response.progress,
+                    "task_summary": request.task[:120],
+                    "result": response.model_dump(),
+                    "created_at": datetime.now(tz=timezone.utc).isoformat(),
+                }
+            )
+        except Exception:
+            logger.warning("agent_run_persist_failed task_id=%s", response.task_id)
+    return response
+
+
+@router.get(
+    "/agent/runs",
+    summary="List persisted autonomous agent runs (scoped to authenticated user).",
+    tags=["Agent"],
+)
+def list_agent_runs(
+    limit: int = Query(default=50, ge=1, le=200),
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    ledger = _tracker.store._ledger
+    if ledger is None or not hasattr(ledger, "list_agent_runs"):
+        return {"total": 0, "runs": []}
+    uid = user.user_id if (user is not None and not user.is_admin) else None
+    runs = ledger.list_agent_runs(user_id=uid, limit=limit)
+    if user is not None and not user.is_admin:
+        runs = [r for r in runs if r.get("user_id") == user.user_id]
+    return {"total": len(runs), "runs": runs}
