@@ -1,0 +1,812 @@
+/* =====================================================================
+ * TOKENFUSE — 3D Holographic Fractal Authentication Portal Styles
+ * Palette: Deep Teal (#063D3B) · Neon Lime (#B6FF00) · Electric Pink (#FF168A)
+ * Strictly scoped to AuthPage; zero impact on dashboard routes.
+ * ===================================================================== */
+
+@property --tf-auth-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.tf-auth-root {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2.25rem 1.25rem;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: #020505;
+  background-image:
+    radial-gradient(ellipse 60% 55% at 18% 50%, rgba(6, 61, 59, 0.72), transparent 66%),
+    radial-gradient(ellipse 56% 52% at 84% 50%, rgba(112, 12, 62, 0.52), transparent 66%),
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(6, 61, 59, 0.4), transparent 62%),
+    radial-gradient(ellipse 75% 42% at 50% 100%, rgba(3, 24, 23, 0.75), transparent 66%),
+    linear-gradient(125deg, #020707 0%, #010303 48%, #070206 100%);
+  color: #f4faf9;
+}
+
+/* ---------------- Ambient Backdrop & Canvas Layer ---------------- */
+.tf-auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.tf-auth-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes tf-auth-aura-breathe {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+  50% { transform: translate3d(0, -1.5vh, 0) scale(1.07); opacity: 0.96; }
+}
+
+.tf-auth-aura {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(110px);
+  will-change: transform, opacity;
+  animation: tf-auth-aura-breathe 14s ease-in-out infinite;
+}
+
+.tf-auth-aura-teal {
+  top: 10%;
+  left: -8%;
+  width: 46vw;
+  height: 62vh;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.32) 0%, rgba(6, 61, 59, 0.46) 45%, transparent 72%);
+}
+
+.tf-auth-aura-lime {
+  top: 32%;
+  left: 6%;
+  width: 30vw;
+  height: 36vh;
+  background: radial-gradient(circle, rgba(182, 255, 0, 0.24) 0%, rgba(182, 255, 0, 0.06) 48%, transparent 74%);
+  animation-delay: 2s;
+  animation-duration: 12s;
+}
+
+.tf-auth-aura-pink {
+  top: 18%;
+  right: -4%;
+  width: 44vw;
+  height: 58vh;
+  background: radial-gradient(circle, rgba(255, 22, 138, 0.34) 0%, rgba(190, 24, 93, 0.24) 44%, transparent 72%);
+  animation-delay: 4s;
+  animation-duration: 15s;
+}
+
+/* Subtle dark edge vignette framing the glowing butterfly wings */
+.tf-auth-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 76% 72% at 50% 50%, transparent 28%, rgba(1, 4, 4, 0.68) 100%);
+}
+
+/* ---------------- 3D Floating Perspective Card ---------------- */
+@keyframes tf-auth-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tf-auth-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+
+@keyframes tf-auth-border-spin {
+  0% { --tf-auth-angle: 0deg; }
+  100% { --tf-auth-angle: 360deg; }
+}
+
+@keyframes tf-auth-glint {
+  0% { transform: translate3d(-160%, 0, 0) skewX(-18deg); }
+  45%, 100% { transform: translate3d(260%, 0, 0) skewX(-18deg); }
+}
+
+@keyframes tf-auth-shimmer {
+  0% { background-position: -180% 0; }
+  100% { background-position: 180% 0; }
+}
+
+.tf-auth-perspective {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 28rem;
+  perspective: 1400px;
+  animation: tf-auth-enter 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tf-auth-float-layer {
+  animation: tf-auth-float 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.tf-auth-perspective:hover .tf-auth-float-layer,
+.tf-auth-perspective:focus-within .tf-auth-float-layer {
+  animation-play-state: paused;
+}
+
+.tf-auth-card-shell {
+  position: relative;
+  border-radius: 1.6rem;
+  padding: 1.5px;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tf-rx, 0deg)) rotateY(var(--tf-ry, 0deg));
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 320ms ease;
+  background: conic-gradient(
+    from var(--tf-auth-angle),
+    rgba(182, 255, 0, 0.88),
+    rgba(13, 148, 136, 0.65),
+    rgba(6, 61, 59, 0.55),
+    rgba(255, 22, 138, 0.9),
+    rgba(255, 110, 180, 0.52),
+    rgba(6, 61, 59, 0.48),
+    rgba(182, 255, 0, 0.88)
+  );
+  animation: tf-auth-border-spin 14s linear infinite;
+  box-shadow:
+    0 34px 90px -22px rgba(0, 0, 0, 0.95),
+    -18px 0 60px -20px rgba(182, 255, 0, 0.32),
+    18px 0 62px -20px rgba(255, 22, 138, 0.38),
+    0 0 42px -18px rgba(6, 61, 59, 0.85);
+}
+
+.tf-auth-card-shell:hover {
+  box-shadow:
+    0 40px 104px -20px rgba(0, 0, 0, 0.96),
+    -24px 0 74px -16px rgba(182, 255, 0, 0.44),
+    24px 0 76px -16px rgba(255, 22, 138, 0.48),
+    0 0 54px -14px rgba(13, 148, 136, 0.55);
+}
+
+/* Soft outer caustic glow behind card edges */
+.tf-auth-card-shell::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(182, 255, 0, 0.42) 0%,
+    rgba(6, 61, 59, 0.3) 45%,
+    rgba(255, 22, 138, 0.46) 100%
+  );
+  filter: blur(22px);
+  opacity: 0.45;
+  z-index: -1;
+  pointer-events: none;
+  transition: opacity 300ms ease;
+}
+
+.tf-auth-card-shell:hover::before {
+  opacity: 0.65;
+}
+
+/* Multi-layer frosted translucent dark teal/obsidian glass interior */
+.tf-auth-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(1.6rem - 1.5px);
+  background:
+    radial-gradient(
+      340px circle at var(--tf-mx, 50%) var(--tf-my, 0%),
+      rgba(182, 255, 0, 0.1),
+      rgba(255, 22, 138, 0.04) 45%,
+      transparent 72%
+    ),
+    radial-gradient(ellipse 56% 68% at -10% 50%, rgba(182, 255, 0, 0.16), rgba(6, 61, 59, 0.24) 46%, transparent 72%),
+    radial-gradient(ellipse 56% 68% at 110% 50%, rgba(255, 22, 138, 0.18), rgba(136, 19, 76, 0.12) 46%, transparent 72%),
+    linear-gradient(155deg, rgba(4, 19, 18, 0.78) 0%, rgba(2, 9, 9, 0.84) 52%, rgba(14, 4, 11, 0.8) 100%);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(255, 22, 138, 0.18),
+    inset 18px 0 42px -28px rgba(182, 255, 0, 0.38),
+    inset -18px 0 42px -28px rgba(255, 22, 138, 0.42);
+  padding: 1.875rem 1.875rem 1.625rem;
+}
+
+/* Top animated neon shimmer hairline */
+.tf-auth-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(182, 255, 0, 0.95),
+    rgba(45, 212, 191, 0.85),
+    rgba(255, 22, 138, 0.95),
+    transparent
+  );
+  background-size: 220% 100%;
+  animation: tf-auth-shimmer 5.5s linear infinite;
+  pointer-events: none;
+}
+
+/* Subtle diagonal glass reflection sweep */
+.tf-auth-card::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.045) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: tf-auth-glint 9s ease-in-out infinite;
+}
+
+/* Precision cyber corner reticles */
+.tf-auth-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.tf-auth-corner-tl {
+  top: 12px;
+  left: 12px;
+  border-top: 1.5px solid rgba(182, 255, 0, 0.9);
+  border-left: 1.5px solid rgba(182, 255, 0, 0.9);
+  border-top-left-radius: 5px;
+}
+
+.tf-auth-corner-br {
+  bottom: 12px;
+  right: 12px;
+  border-bottom: 1.5px solid rgba(255, 22, 138, 0.9);
+  border-right: 1.5px solid rgba(255, 22, 138, 0.9);
+  border-bottom-right-radius: 5px;
+}
+
+/* ---------------- Brand Identity & Logo Pedestal ---------------- */
+@keyframes tf-auth-icon-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.1); }
+}
+
+.tf-auth-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #b6ff00;
+  text-shadow: 0 0 12px rgba(182, 255, 0, 0.45);
+}
+
+.tf-auth-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #b6ff00;
+  box-shadow: 0 0 10px rgba(182, 255, 0, 0.9);
+}
+
+.tf-auth-icon-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tf-auth-icon-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 16px;
+  background: conic-gradient(
+    from 0deg,
+    #b6ff00,
+    #0d9488,
+    #063d3b,
+    #ff168a,
+    #b6ff00
+  );
+  filter: blur(8px);
+  opacity: 0.65;
+  animation: tf-auth-icon-pulse 4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.tf-auth-icon {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, #063d3b 0%, #095956 46%, #180814 100%);
+  border: 1px solid rgba(182, 255, 0, 0.6);
+  box-shadow:
+    inset 0 1px 1px rgba(182, 255, 0, 0.42),
+    inset 0 -1px 2px rgba(255, 22, 138, 0.35),
+    0 10px 26px -8px rgba(182, 255, 0, 0.45),
+    0 0 22px -6px rgba(255, 22, 138, 0.42);
+  color: #b6ff00;
+}
+
+.tf-auth-title {
+  letter-spacing: -0.025em;
+  background: linear-gradient(92deg, #ffffff 0%, #eaffb8 55%, #ffc7e4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tf-auth-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  padding: 0.2rem 0.625rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.tf-auth-mode-badge[data-tone="active"] {
+  color: #d8ff78;
+  background: rgba(6, 61, 59, 0.68);
+  border: 1px solid rgba(182, 255, 0, 0.48);
+  box-shadow: 0 0 18px -6px rgba(182, 255, 0, 0.55);
+}
+
+.tf-auth-mode-badge[data-tone="warn"] {
+  color: #ff99cc;
+  background: rgba(76, 8, 42, 0.62);
+  border: 1px solid rgba(255, 22, 138, 0.58);
+  box-shadow: 0 0 18px -6px rgba(255, 22, 138, 0.55);
+}
+
+.tf-auth-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* ---------------- Segmented Toggle (Sign In / Create Account) ---------------- */
+.tf-auth-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 0.9rem;
+  background: rgba(2, 14, 14, 0.72);
+  border: 1px solid rgba(182, 255, 0, 0.16);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+}
+
+.tf-auth-tab-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 0.65rem;
+  background: linear-gradient(
+    115deg,
+    rgba(182, 255, 0, 0.22) 0%,
+    rgba(6, 61, 59, 0.75) 52%,
+    rgba(255, 22, 138, 0.24) 100%
+  );
+  border: 1px solid rgba(182, 255, 0, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    -4px 0 18px -6px rgba(182, 255, 0, 0.55),
+    4px 0 18px -6px rgba(255, 22, 138, 0.45);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.tf-auth-tab-indicator[data-mode="register"] {
+  transform: translateX(100%);
+  border-color: rgba(255, 22, 138, 0.52);
+}
+
+.tf-auth-tab {
+  position: relative;
+  z-index: 1;
+  border-radius: 0.65rem;
+  padding: 0.525rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  transition: color 200ms ease;
+  cursor: pointer;
+}
+
+.tf-auth-tab:focus-visible {
+  box-shadow: 0 0 0 2px rgba(182, 255, 0, 0.85);
+}
+
+/* ---------------- Glass Input Fields ---------------- */
+.tf-auth-field {
+  position: relative;
+  border-radius: 0.875rem;
+  background: rgba(3, 18, 17, 0.62);
+  border: 1px solid rgba(180, 220, 214, 0.2);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.48),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 220ms ease, box-shadow 220ms ease, background-color 220ms ease;
+}
+
+.tf-auth-field:hover {
+  border-color: rgba(182, 255, 0, 0.38);
+  background: rgba(6, 30, 29, 0.72);
+}
+
+.tf-auth-field:focus-within {
+  border-color: #b6ff00;
+  background: rgba(6, 36, 34, 0.8);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(182, 255, 0, 0.38),
+    -4px 0 20px -6px rgba(182, 255, 0, 0.55),
+    4px 0 20px -8px rgba(255, 22, 138, 0.45);
+}
+
+.tf-auth-input {
+  width: 100%;
+  height: 2.625rem;
+  border-radius: 0.875rem;
+  background: transparent;
+  color: #f4faf9;
+  font-size: 0.8125rem;
+  padding-left: 2.5rem;
+  padding-right: 0.875rem;
+}
+
+.tf-auth-input-pw {
+  padding-right: 2.625rem;
+}
+
+.tf-auth-input::placeholder {
+  color: #7ea19d;
+}
+
+.tf-auth-input:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+.tf-auth-input:-webkit-autofill,
+.tf-auth-input:-webkit-autofill:hover,
+.tf-auth-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4faf9;
+  -webkit-box-shadow: 0 0 0 1000px #062120 inset;
+  caret-color: #b6ff00;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.tf-auth-field-icon {
+  position: absolute;
+  left: 0.875rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1rem;
+  height: 1rem;
+  color: #7ca39f;
+  pointer-events: none;
+  transition: color 200ms ease, filter 200ms ease;
+}
+
+.tf-auth-field:focus-within .tf-auth-field-icon {
+  color: #b6ff00;
+  filter: drop-shadow(0 0 6px rgba(182, 255, 0, 0.65));
+}
+
+.tf-auth-pw-toggle {
+  position: absolute;
+  right: 0.625rem;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 0.45rem;
+  padding: 0.25rem;
+  color: #82a8a4;
+  transition: color 180ms ease;
+  cursor: pointer;
+}
+
+.tf-auth-pw-toggle:hover,
+.tf-auth-pw-toggle:focus-visible {
+  color: #b6ff00;
+}
+
+@keyframes tf-auth-form-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.tf-auth-form-panel {
+  animation: tf-auth-form-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tf-auth-pw-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  transition: color 200ms ease;
+}
+
+/* ---------------- Primary Neon Lime CTA ---------------- */
+.tf-auth-cta {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #031514;
+  background: linear-gradient(100deg, #b6ff00 0%, #d4ff52 52%, #b6ff00 100%);
+  background-size: 160% 100%;
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 10px 28px -8px rgba(182, 255, 0, 0.55),
+    0 0 26px -10px rgba(255, 22, 138, 0.35);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    background-position 360ms ease,
+    filter 180ms ease,
+    opacity 180ms ease;
+  cursor: pointer;
+}
+
+.tf-auth-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.52) 48%,
+    transparent 76%
+  );
+  transform: translateX(-130%);
+  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.tf-auth-cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background-position: 100% 0;
+  filter: brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 14px 36px -8px rgba(182, 255, 0, 0.7),
+    10px 0 30px -10px rgba(255, 22, 138, 0.55);
+}
+
+.tf-auth-cta:hover:not(:disabled)::after {
+  transform: translateX(130%);
+}
+
+.tf-auth-cta:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.tf-auth-cta:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  filter: saturate(0.85);
+}
+
+.tf-auth-secondary-btn {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.625rem;
+  padding: 0 1rem;
+  border-radius: 0.875rem;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: #e6f5f3;
+  background: rgba(6, 36, 34, 0.6);
+  border: 1px solid rgba(182, 255, 0, 0.25);
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  cursor: pointer;
+}
+
+.tf-auth-secondary-btn:hover:not(:disabled) {
+  background: rgba(6, 61, 59, 0.78);
+  border-color: rgba(255, 22, 138, 0.62);
+  color: #ffffff;
+  box-shadow: 0 0 20px -8px rgba(255, 22, 138, 0.45);
+}
+
+.tf-auth-secondary-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ---------------- Google OAuth Divider & Button ---------------- */
+.tf-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #7e9e9a;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tf-auth-divider::before,
+.tf-auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(182, 255, 0, 0.22), rgba(255, 22, 138, 0.22));
+}
+
+.tf-auth-google-btn {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  height: 2.625rem;
+  padding: 0 1rem;
+  border-radius: 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #e9f2f1;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+}
+
+.tf-auth-google-btn:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+  color: #c7d9d7;
+}
+
+.tf-auth-google-note {
+  margin-top: 0.45rem;
+  text-align: center;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: #88a8a4;
+}
+
+/* ---------------- Alert & Security Note ---------------- */
+.tf-auth-alert {
+  border-radius: 0.875rem;
+  border: 1px solid rgba(255, 22, 138, 0.62);
+  background: linear-gradient(135deg, rgba(255, 22, 138, 0.18), rgba(76, 8, 42, 0.34));
+  color: #ffc2e0;
+  box-shadow: 0 0 24px -10px rgba(255, 22, 138, 0.58);
+}
+
+.tf-auth-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  border-radius: 0.875rem;
+  border: 1px solid rgba(182, 255, 0, 0.14);
+  background: rgba(2, 14, 14, 0.58);
+  padding: 0.7rem 0.85rem;
+  font-size: 0.6875rem;
+  line-height: 1.48;
+  color: #9cbdb9;
+}
+
+/* ---------------- Responsive Polish ---------------- */
+@media (max-width: 480px) {
+  .tf-auth-root {
+    padding: 1.25rem 0.875rem;
+  }
+
+  .tf-auth-card {
+    padding: 1.375rem 1.15rem 1.25rem;
+  }
+
+  .tf-auth-icon-wrap,
+  .tf-auth-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+  }
+
+  .tf-auth-mode-badge {
+    padding: 0.18rem 0.5rem;
+    font-size: 0.625rem;
+  }
+
+  .tf-auth-aura-lime,
+  .tf-auth-aura-pink {
+    opacity: 0.6;
+  }
+}
+
+/* ---------------- Reduced Motion Accessibility ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .tf-auth-aura,
+  .tf-auth-perspective,
+  .tf-auth-float-layer,
+  .tf-auth-card-shell,
+  .tf-auth-card::before,
+  .tf-auth-card::after,
+  .tf-auth-icon-ring,
+  .tf-auth-form-panel {
+    animation: none !important;
+  }
+
+  .tf-auth-card-shell {
+    transform: none !important;
+  }
+
+  .tf-auth-cta:hover:not(:disabled),
+  .tf-auth-cta:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .tf-auth-cta::after {
+    display: none;
+  }
+
+  .tf-auth-tab-indicator {
+    transition: none;
+  }
+}
