@@ -4,7 +4,9 @@ import {
   fetchAuthConfig,
   fetchAuthMe,
   loginWithDevCredentials,
+  loginWithLocalCredentials,
   logoutSession,
+  registerLocalAccount,
   startCognitoPkceFlow,
   type AuthConfig,
   type AuthUser,
@@ -20,6 +22,8 @@ interface AuthContextValue {
   authRequired: boolean;
   isAuthenticated: boolean;
   loginDev: (username: string, email?: string) => Promise<void>;
+  loginLocal: (username: string, password: string) => Promise<void>;
+  registerLocal: (username: string, password: string, email?: string) => Promise<void>;
   loginCognito: () => Promise<void>;
   signupCognito: () => Promise<void>;
   logout: () => void;
@@ -125,6 +129,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginLocal = useCallback(async (username: string, password: string) => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      const me = await loginWithLocalCredentials(username, password);
+      setUser(me);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const registerLocal = useCallback(async (username: string, password: string, email?: string) => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      const me = await registerLocalAccount(username, password, email);
+      setUser(me);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed.');
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   const loginCognito = useCallback(async () => {
     if (!config) return;
     setError(null);
@@ -157,6 +189,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authRequired,
         isAuthenticated,
         loginDev,
+        loginLocal,
+        registerLocal,
         loginCognito,
         signupCognito,
         logout,

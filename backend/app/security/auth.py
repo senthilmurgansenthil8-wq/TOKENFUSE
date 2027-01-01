@@ -15,6 +15,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import threading
 import time
@@ -70,16 +71,23 @@ def resolve_auth_mode() -> str:
 
     In production (`environment == "production"`):
     - `dev` or `none` auth modes are strictly forbidden.
-    - Cognito region, user pool ID, and app client ID must all be configured.
+    - `local` requires `AUTH_SECRET` (>= 32 chars).
+    - `cognito` requires Cognito region, user pool ID, and app client ID.
     """
     env = (settings.environment or "development").strip().lower()
     mode = (settings.auth_mode or "none").strip().lower()
 
     if env == "production":
-        if mode != "cognito":
+        if mode not in ("local", "cognito"):
             raise RuntimeError(
-                "Production environment requires AUTH_MODE=cognito; dev/disabled auth is forbidden."
+                "Production environment requires AUTH_MODE=local or AUTH_MODE=cognito; dev/disabled auth is forbidden."
             )
+        if mode == "local":
+            if len(settings.auth_secret.get_secret_value().strip()) < 32:
+                raise RuntimeError(
+                    "Production environment with AUTH_MODE=local requires AUTH_SECRET of at least 32 characters."
+                )
+            return "local"
         if not (
             settings.cognito_region.strip()
             and settings.cognito_user_pool_id.strip()
@@ -90,8 +98,8 @@ def resolve_auth_mode() -> str:
             )
         return "cognito"
 
-    if mode not in ("none", "dev", "cognito"):
-        raise RuntimeError(f"Unsupported AUTH_MODE '{mode}'. Expected none, dev, or cognito.")
+    if mode not in ("none", "dev", "local", "cognito"):
+        raise RuntimeError(f"Unsupported AUTH_MODE '{mode}'. Expected none, dev, local, or cognito.")
     return mode
 
 
@@ -115,6 +123,127 @@ def _b64url_decode(segment: str) -> bytes:
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+_PBKDF2_ITERATIONS = 210_000
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-HMAC-SHA256 and a random 16-byte salt."""
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(digest)}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a password against a stored PBKDF2-HMAC-SHA256 hash in constant time."""
+    try:
+        scheme, iter_str, salt_b64, digest_b64 = stored_hash.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        iterations = int(iter_str)
+        if iterations < 100_000:
+            return False
+        salt = _b64url_decode(salt_b64)
+        expected = _b64url_decode(digest_b64)
+    except Exception:
+        return False
+    candidate = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(candidate, expected)
+
+
+def _get_local_auth_secret() -> str:
+    configured = settings.auth_secret.get_secret_value().strip()
+    if (settings.environment or "").strip().lower() == "production":
+        if len(configured) < 32:
+            raise RuntimeError("AUTH_SECRET (>= 32 chars) is required in production.")
+        return configured
+    return configured or _PROCESS_DEV_SECRET
+
+
+def issue_local_token(
+    *,
+    user_id: str,
+    username: str,
+    email: Optional[str] = None,
+    role: str = "user",
+    expires_in_seconds: Optional[int] = None,
+) -> str:
+    """Issue a signed HS256 access token for application-managed `auth_mode="local"`."""
+    now = int(time.time())
+    ttl = expires_in_seconds if expires_in_seconds is not None else max(60, settings.auth_token_ttl_seconds)
+    groups = ["admin"] if role == "admin" else []
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {
+        "sub": user_id,
+        "username": username,
+        "email": email,
+        "role": role,
+        "cognito:groups": groups,
+        "token_use": "access",
+        "iss": "tokenfuse-local-auth",
+        "client_id": "tokenfuse-web",
+        "iat": now,
+        "exp": now + ttl,
+    }
+    signing_input = (
+        f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
+        f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode('utf-8'))}"
+    )
+    sig = hmac.new(
+        _get_local_auth_secret().encode("utf-8"),
+        signing_input.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{signing_input}.{_b64url_encode(sig)}"
+
+
+def _verify_local_jwt(token: str) -> AuthenticatedUser:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed bearer token.")
+    header_b64, payload_b64, sig_b64 = parts
+    try:
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        sig = _b64url_decode(sig_b64)
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token encoding.") from exc
+
+    if header.get("alg") != "HS256":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unsupported token algorithm.")
+
+    expected_sig = hmac.new(
+        _get_local_auth_secret().encode("utf-8"),
+        f"{header_b64}.{payload_b64}".encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    if not hmac.compare_digest(sig, expected_sig):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature.")
+
+    now = int(time.time())
+    exp = payload.get("exp")
+    if not isinstance(exp, int) or exp < now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired.")
+    if payload.get("token_use") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token_use; expected access token.")
+    if payload.get("iss") != "tokenfuse-local-auth":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token issuer.")
+
+    sub = str(payload.get("sub") or "").strip()
+    if not sub:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token missing subject claim.")
+
+    role = str(payload.get("role") or "user").strip().lower()
+    groups = frozenset(["admin"] if role == "admin" else [])
+    return AuthenticatedUser(
+        user_id=sub,
+        username=str(payload.get("username") or sub),
+        email=payload.get("email"),
+        groups=groups,
+        is_admin=(role == "admin"),
+        auth_mode="local",
+    )
 
 
 def _get_dev_secret() -> str:
@@ -332,6 +461,8 @@ def verify_bearer_token(token: str) -> AuthenticatedUser:
     mode = resolve_auth_mode()
     if mode == "cognito":
         return _verify_cognito_jwt(token)
+    if mode == "local":
+        return _verify_local_jwt(token)
     if mode == "dev":
         return _verify_dev_jwt(token)
     raise HTTPException(

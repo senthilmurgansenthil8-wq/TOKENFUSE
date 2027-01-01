@@ -20,6 +20,15 @@ from app.logging_config import get_logger
 logger = get_logger(__name__)
 
 _PG_DDL = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id              TEXT    PRIMARY KEY,
+    username             TEXT    UNIQUE NOT NULL,
+    email                TEXT,
+    password_hash        TEXT    NOT NULL,
+    role                 TEXT    NOT NULL DEFAULT 'user',
+    created_at           TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS usage_ledger (
     request_id           TEXT    PRIMARY KEY,
     model                TEXT    NOT NULL,
@@ -181,7 +190,16 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 def _normalize_pg_url(url: str) -> str:
     cleaned = url.strip()
     if cleaned.startswith("postgres://"):
-        return "postgresql://" + cleaned[len("postgres://") :]
+        cleaned = "postgresql://" + cleaned[len("postgres://") :]
+    lowered = cleaned.lower()
+    if cleaned and "sslmode=" not in lowered:
+        is_local = any(
+            host in lowered
+            for host in ("@localhost", "@127.0.0.1", "://localhost", "://127.0.0.1")
+        )
+        if not is_local:
+            sep = "&" if "?" in cleaned else "?"
+            cleaned = f"{cleaned}{sep}sslmode=require"
     return cleaned
 
 
@@ -923,6 +941,56 @@ class PostgresLedgerDB:
             }
             for r in rows
         ]
+
+    def create_user(
+        self,
+        *,
+        user_id: str,
+        username: str,
+        email: Optional[str],
+        password_hash: str,
+        role: str = "user",
+    ) -> Dict[str, Any]:
+        norm_username = username.strip().lower()
+        created_at = datetime.now(timezone.utc).isoformat()
+        try:
+            self._run_write(
+                """
+                INSERT INTO users (user_id, username, email, password_hash, role, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (user_id, norm_username, email, password_hash, role, created_at),
+            )
+        except LedgerError as exc:
+            raise LedgerError("Failed to create user or username already exists.") from exc
+        return {
+            "user_id": user_id,
+            "username": norm_username,
+            "email": email,
+            "role": role,
+            "created_at": created_at,
+        }
+
+    def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        norm_username = username.strip().lower()
+        rows = self._run_query(
+            """
+            SELECT user_id, username, email, password_hash, role, created_at
+            FROM users WHERE username = %s
+            """,
+            (norm_username,),
+        )
+        if not rows:
+            return None
+        r = rows[0]
+        return {
+            "user_id": r[0],
+            "username": r[1],
+            "email": r[2],
+            "password_hash": r[3],
+            "role": r[4],
+            "created_at": r[5],
+        }
 
     def close(self) -> None:
         with self._lock:

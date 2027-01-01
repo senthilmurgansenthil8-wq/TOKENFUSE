@@ -80,7 +80,8 @@ class _PgToSqliteConn:
 
 class TestPostgresPersistenceAndRecovery:
     def test_postgres_url_normalization_and_factory(self):
-        assert _normalize_pg_url("postgres://u:p@host/db") == "postgresql://u:p@host/db"
+        assert _normalize_pg_url("postgres://u:p@host/db") == "postgresql://u:p@host/db?sslmode=require"
+        assert _normalize_pg_url("postgres://u:p@localhost/db") == "postgresql://u:p@localhost/db"
         ledger = create_ledger(db_path=":memory:", database_url="")
         assert isinstance(ledger, LedgerDB)
         ledger.close()

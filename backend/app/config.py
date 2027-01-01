@@ -39,9 +39,15 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     ai_request_timeout_seconds: float = 30.0
 
-    # Phase 5: Public User Authentication & Authorization (Amazon Cognito)
-    # auth_mode: "none" (legacy local), "dev" (dev-only HMAC test auth), "cognito" (production RS256 JWKS)
+    # Phase 5 / Consolidated Local Auth:
+    # auth_mode:
+    #   "none"    (legacy local dev only — forbidden in production)
+    #   "dev"     (dev-only passwordless HMAC test auth — forbidden in production)
+    #   "local"   (application-managed PBKDF2-SHA256 + HS256 JWT; requires AUTH_SECRET >= 32 chars in production)
+    #   "cognito" (Amazon Cognito RS256 JWKS)
     auth_mode: str = "none"
+    auth_secret: SecretStr = SecretStr("")
+    auth_token_ttl_seconds: int = 3600
     cognito_region: str = ""
     cognito_user_pool_id: str = ""
     cognito_app_client_id: str = ""

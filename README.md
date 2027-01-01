@@ -80,4 +80,4 @@ cd backend && DB_PATH=:memory: pytest -q
 cd frontend && npm run typecheck && npm run build
 ```
 
-See [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) for the complete REST API contract.
+See [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) for the complete REST API contract and [docs/DEPLOYMENT_AND_SECURITY.md](docs/DEPLOYMENT_AND_SECURITY.md) for the non-AWS production deployment, authentication (`AUTH_MODE=local`), PostgreSQL, security, testing, and rollback guide.
