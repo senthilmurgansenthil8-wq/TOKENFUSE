@@ -32,6 +32,7 @@ describe('AuthPage local application-managed auth UI', () => {
       loginDev: vi.fn(),
       loginLocal,
       registerLocal,
+      loginGoogle: vi.fn(),
       loginCognito: vi.fn(),
       signupCognito: vi.fn(),
       logout: vi.fn(),
@@ -65,6 +66,43 @@ describe('AuthPage local application-managed auth UI', () => {
     expect(storageSpy).not.toHaveBeenCalled();
   });
 
+  it('enables Continue with Google only when google_login_enabled is true', () => {
+    const loginGoogle = vi.fn();
+    vi.spyOn(AuthCtx, 'useAuth').mockReturnValue({
+      config: {
+        auth_mode: 'local',
+        auth_required: true,
+        cognito_region: '',
+        cognito_user_pool_id: '',
+        cognito_app_client_id: '',
+        cognito_domain: '',
+        dev_login_enabled: false,
+        local_login_enabled: true,
+        google_login_enabled: true,
+      },
+      user: null,
+      isLoading: false,
+      error: null,
+      authRequired: true,
+      isAuthenticated: false,
+      loginDev: vi.fn(),
+      loginLocal: vi.fn(),
+      registerLocal: vi.fn(),
+      loginGoogle,
+      loginCognito: vi.fn(),
+      signupCognito: vi.fn(),
+      logout: vi.fn(),
+      retryInit: vi.fn(),
+      clearError: vi.fn(),
+    });
+
+    render(<AuthPage />);
+    const googleBtn = screen.getByRole('button', { name: /Continue with Google/i });
+    expect((googleBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(googleBtn);
+    expect(loginGoogle).toHaveBeenCalledTimes(1);
+  });
+
   it('shows offline retry card instead of dev login form when config is null', () => {
     const retryInit = vi.fn();
     vi.spyOn(AuthCtx, 'useAuth').mockReturnValue({
@@ -77,6 +115,7 @@ describe('AuthPage local application-managed auth UI', () => {
       loginDev: vi.fn(),
       loginLocal: vi.fn(),
       registerLocal: vi.fn(),
+      loginGoogle: vi.fn(),
       loginCognito: vi.fn(),
       signupCognito: vi.fn(),
       logout: vi.fn(),

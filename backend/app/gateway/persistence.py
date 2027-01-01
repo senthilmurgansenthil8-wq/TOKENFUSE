@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS users (
     email               TEXT,
     password_hash       TEXT    NOT NULL,
     role                TEXT    NOT NULL DEFAULT 'user',
+    google_sub          TEXT,
+    email_verified      INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT    NOT NULL
 );
 
@@ -390,6 +392,22 @@ class LedgerDB:
                 if "user_id" not in tcols:
                     self._conn.execute(f"ALTER TABLE {tbl} ADD COLUMN user_id TEXT DEFAULT NULL")
                     logger.info("ledger migration added %s.user_id column", tbl)
+            ucols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "google_sub" not in ucols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT DEFAULT NULL")
+                logger.info("ledger migration added users.google_sub column")
+            if "email_verified" not in ucols:
+                self._conn.execute(
+                    "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0"
+                )
+                logger.info("ledger migration added users.email_verified column")
+            self._conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub "
+                "ON users (google_sub) WHERE google_sub IS NOT NULL"
+            )
             logger.info("ledger db_path=%s initialized", db_path)
         except sqlite3.Error as exc:
             # Do not expose the exception message directly — it may
@@ -1082,6 +1100,19 @@ class LedgerDB:
     # Application-managed users (AUTH_MODE=local)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _row_to_user(row: Any) -> Dict[str, Any]:
+        return {
+            "user_id": row[0],
+            "username": row[1],
+            "email": row[2],
+            "password_hash": row[3],
+            "role": row[4],
+            "google_sub": row[5],
+            "email_verified": bool(row[6]),
+            "created_at": row[7],
+        }
+
     def create_user(
         self,
         *,
@@ -1090,27 +1121,46 @@ class LedgerDB:
         email: Optional[str],
         password_hash: str,
         role: str = "user",
+        google_sub: Optional[str] = None,
+        email_verified: bool = False,
     ) -> Dict[str, Any]:
         norm_username = username.strip().lower()
+        norm_email = email.strip().lower() if email and email.strip() else None
+        norm_sub = google_sub.strip() if google_sub and google_sub.strip() else None
+        verified_int = 1 if email_verified else 0
         created_at = datetime.now(timezone.utc).isoformat()
         with self._lock:
             try:
                 self._conn.execute(
                     """
-                    INSERT INTO users (user_id, username, email, password_hash, role, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO users (
+                        user_id, username, email, password_hash, role,
+                        google_sub, email_verified, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (user_id, norm_username, email, password_hash, role, created_at),
+                    (
+                        user_id,
+                        norm_username,
+                        norm_email,
+                        password_hash,
+                        role,
+                        norm_sub,
+                        verified_int,
+                        created_at,
+                    ),
                 )
             except sqlite3.IntegrityError as exc:
-                raise DuplicateUserError("Username already exists.") from exc
+                raise DuplicateUserError("Username or linked Google account already exists.") from exc
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to create user.") from exc
         return {
             "user_id": user_id,
             "username": norm_username,
-            "email": email,
+            "email": norm_email,
             "role": role,
+            "google_sub": norm_sub,
+            "email_verified": bool(verified_int),
             "created_at": created_at,
         }
 
@@ -1120,23 +1170,105 @@ class LedgerDB:
             try:
                 row = self._conn.execute(
                     """
-                    SELECT user_id, username, email, password_hash, role, created_at
+                    SELECT user_id, username, email, password_hash, role,
+                           google_sub, email_verified, created_at
                     FROM users WHERE username = ?
                     """,
                     (norm_username,),
                 ).fetchone()
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to query user.") from exc
-        if row is None:
+        return self._row_to_user(row) if row is not None else None
+
+    def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    """
+                    SELECT user_id, username, email, password_hash, role,
+                           google_sub, email_verified, created_at
+                    FROM users WHERE user_id = ?
+                    """,
+                    (user_id,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to query user.") from exc
+        return self._row_to_user(row) if row is not None else None
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        norm_email = email.strip().lower()
+        if not norm_email:
             return None
-        return {
-            "user_id": row[0],
-            "username": row[1],
-            "email": row[2],
-            "password_hash": row[3],
-            "role": row[4],
-            "created_at": row[5],
-        }
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    """
+                    SELECT user_id, username, email, password_hash, role,
+                           google_sub, email_verified, created_at
+                    FROM users WHERE LOWER(email) = ?
+                    """,
+                    (norm_email,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to query user by email.") from exc
+        return self._row_to_user(row) if row is not None else None
+
+    def get_user_by_google_sub(self, google_sub: str) -> Optional[Dict[str, Any]]:
+        norm_sub = google_sub.strip()
+        if not norm_sub:
+            return None
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    """
+                    SELECT user_id, username, email, password_hash, role,
+                           google_sub, email_verified, created_at
+                    FROM users WHERE google_sub = ?
+                    """,
+                    (norm_sub,),
+                ).fetchone()
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to query user by Google subject.") from exc
+        return self._row_to_user(row) if row is not None else None
+
+    def link_google_account(
+        self,
+        *,
+        user_id: str,
+        google_sub: str,
+        email: str,
+        email_verified: bool = True,
+    ) -> Dict[str, Any]:
+        norm_sub = google_sub.strip()
+        norm_email = email.strip().lower()
+        verified_int = 1 if email_verified else 0
+        with self._lock:
+            try:
+                cur = self._conn.execute(
+                    """
+                    UPDATE users
+                    SET google_sub = ?, email = ?, email_verified = ?
+                    WHERE user_id = ?
+                    """,
+                    (norm_sub, norm_email, verified_int, user_id),
+                )
+                if cur.rowcount == 0:
+                    raise LedgerError("User account not found for Google linking.")
+                row = self._conn.execute(
+                    """
+                    SELECT user_id, username, email, password_hash, role,
+                           google_sub, email_verified, created_at
+                    FROM users WHERE user_id = ?
+                    """,
+                    (user_id,),
+                ).fetchone()
+            except sqlite3.IntegrityError as exc:
+                raise DuplicateUserError("Google account is already linked to another user.") from exc
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to link Google account.") from exc
+        if row is None:
+            raise LedgerError("User account not found after Google linking.")
+        return self._row_to_user(row)
 
     # ------------------------------------------------------------------
     # Lifecycle

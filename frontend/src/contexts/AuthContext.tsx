@@ -1,13 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   completeCognitoPkceCallback,
+  exchangeGoogleHandoffCode,
   fetchAuthConfig,
   fetchAuthMe,
+  getGoogleOAuthErrorMessage,
   loginWithDevCredentials,
   loginWithLocalCredentials,
   logoutSession,
   registerLocalAccount,
   startCognitoPkceFlow,
+  startGoogleOAuthFlow,
   type AuthConfig,
   type AuthUser,
 } from '@/services/authService';
@@ -24,6 +27,7 @@ interface AuthContextValue {
   loginDev: (username: string, email?: string) => Promise<void>;
   loginLocal: (username: string, password: string) => Promise<void>;
   registerLocal: (username: string, password: string, email?: string) => Promise<void>;
+  loginGoogle: () => void;
   loginCognito: () => Promise<void>;
   signupCognito: () => Promise<void>;
   logout: () => void;
@@ -102,6 +106,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        const googleError = params.get('google_error');
+        const googleCode = params.get('google_code');
+        if (googleError || googleCode) {
+          // Immediately remove OAuth callback params from browser history.
+          window.history.replaceState({}, document.title, import.meta.env.BASE_URL || '/');
+          if (googleError) {
+            if (active) {
+              setUser(null);
+              setError(getGoogleOAuthErrorMessage(googleError));
+            }
+            return;
+          }
+          if (googleCode) {
+            try {
+              const me = await exchangeGoogleHandoffCode(googleCode);
+              if (active) setUser(me);
+            } catch (err) {
+              if (active) {
+                setUser(null);
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : 'Google sign-in could not be completed. Please try again.',
+                );
+              }
+            }
+            return;
+          }
+        }
+
         try {
           const me = await fetchAuthMe();
           if (active && me.authenticated) {
@@ -168,6 +202,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginGoogle = useCallback(() => {
+    setError(null);
+    startGoogleOAuthFlow();
+  }, []);
+
   const loginCognito = useCallback(async () => {
     if (!config) return;
     setError(null);
@@ -204,6 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginDev,
         loginLocal,
         registerLocal,
+        loginGoogle,
         loginCognito,
         signupCognito,
         logout,

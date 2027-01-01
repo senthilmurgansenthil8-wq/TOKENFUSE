@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     auth_mode: str = "none"
     auth_secret: SecretStr = SecretStr("")
     auth_token_ttl_seconds: int = 3600
+    # Optional Google OAuth 2.0 / OpenID Connect (Authorization Code + PKCE).
+    # Client secret is strictly backend-only and never exposed to the frontend.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: SecretStr = SecretStr("")
+    google_oauth_redirect_uri: str = ""
     cognito_region: str = ""
     cognito_user_pool_id: str = ""
     cognito_app_client_id: str = ""

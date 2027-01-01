@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
     email                TEXT,
     password_hash        TEXT    NOT NULL,
     role                 TEXT    NOT NULL DEFAULT 'user',
+    google_sub           TEXT,
+    email_verified       INTEGER NOT NULL DEFAULT 0,
     created_at           TEXT    NOT NULL
 );
 
@@ -296,6 +298,16 @@ class PostgresLedgerDB:
                         cur.execute(
                             f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS user_id TEXT DEFAULT NULL"
                         )
+                    cur.execute(
+                        "ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT DEFAULT NULL"
+                    )
+                    cur.execute(
+                        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0"
+                    )
+                    cur.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub "
+                        "ON users (google_sub) WHERE google_sub IS NOT NULL"
+                    )
                 conn.commit()
                 logger.info("postgres_ledger_initialized")
             except Exception as exc:
@@ -991,6 +1003,19 @@ class PostgresLedgerDB:
             for r in rows
         ]
 
+    @staticmethod
+    def _row_to_user(r: Any) -> Dict[str, Any]:
+        return {
+            "user_id": r[0],
+            "username": r[1],
+            "email": r[2],
+            "password_hash": r[3],
+            "role": r[4],
+            "google_sub": r[5],
+            "email_verified": bool(r[6]),
+            "created_at": r[7],
+        }
+
     def create_user(
         self,
         *,
@@ -999,22 +1024,41 @@ class PostgresLedgerDB:
         email: Optional[str],
         password_hash: str,
         role: str = "user",
+        google_sub: Optional[str] = None,
+        email_verified: bool = False,
     ) -> Dict[str, Any]:
         norm_username = username.strip().lower()
+        norm_email = email.strip().lower() if email and email.strip() else None
+        norm_sub = google_sub.strip() if google_sub and google_sub.strip() else None
+        verified_int = 1 if email_verified else 0
         created_at = datetime.now(timezone.utc).isoformat()
         self._run_write(
             """
-            INSERT INTO users (user_id, username, email, password_hash, role, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO users (
+                user_id, username, email, password_hash, role,
+                google_sub, email_verified, created_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
-            (user_id, norm_username, email, password_hash, role, created_at),
+            (
+                user_id,
+                norm_username,
+                norm_email,
+                password_hash,
+                role,
+                norm_sub,
+                verified_int,
+                created_at,
+            ),
             duplicate_exc=True,
         )
         return {
             "user_id": user_id,
             "username": norm_username,
-            "email": email,
+            "email": norm_email,
             "role": role,
+            "google_sub": norm_sub,
+            "email_verified": bool(verified_int),
             "created_at": created_at,
         }
 
@@ -1022,22 +1066,77 @@ class PostgresLedgerDB:
         norm_username = username.strip().lower()
         rows = self._run_query(
             """
-            SELECT user_id, username, email, password_hash, role, created_at
+            SELECT user_id, username, email, password_hash, role,
+                   google_sub, email_verified, created_at
             FROM users WHERE username = %s
             """,
             (norm_username,),
         )
-        if not rows:
+        return self._row_to_user(rows[0]) if rows else None
+
+    def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        rows = self._run_query(
+            """
+            SELECT user_id, username, email, password_hash, role,
+                   google_sub, email_verified, created_at
+            FROM users WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        return self._row_to_user(rows[0]) if rows else None
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        norm_email = email.strip().lower()
+        if not norm_email:
             return None
-        r = rows[0]
-        return {
-            "user_id": r[0],
-            "username": r[1],
-            "email": r[2],
-            "password_hash": r[3],
-            "role": r[4],
-            "created_at": r[5],
-        }
+        rows = self._run_query(
+            """
+            SELECT user_id, username, email, password_hash, role,
+                   google_sub, email_verified, created_at
+            FROM users WHERE LOWER(email) = %s
+            """,
+            (norm_email,),
+        )
+        return self._row_to_user(rows[0]) if rows else None
+
+    def get_user_by_google_sub(self, google_sub: str) -> Optional[Dict[str, Any]]:
+        norm_sub = google_sub.strip()
+        if not norm_sub:
+            return None
+        rows = self._run_query(
+            """
+            SELECT user_id, username, email, password_hash, role,
+                   google_sub, email_verified, created_at
+            FROM users WHERE google_sub = %s
+            """,
+            (norm_sub,),
+        )
+        return self._row_to_user(rows[0]) if rows else None
+
+    def link_google_account(
+        self,
+        *,
+        user_id: str,
+        google_sub: str,
+        email: str,
+        email_verified: bool = True,
+    ) -> Dict[str, Any]:
+        norm_sub = google_sub.strip()
+        norm_email = email.strip().lower()
+        verified_int = 1 if email_verified else 0
+        self._run_write(
+            """
+            UPDATE users
+            SET google_sub = %s, email = %s, email_verified = %s
+            WHERE user_id = %s
+            """,
+            (norm_sub, norm_email, verified_int, user_id),
+            duplicate_exc=True,
+        )
+        user = self.get_user_by_id(user_id)
+        if user is None:
+            raise LedgerError("User account not found after Google linking.")
+        return user
 
     def close(self) -> None:
         with self._lock:

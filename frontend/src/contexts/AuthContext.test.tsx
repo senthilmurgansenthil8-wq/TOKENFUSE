@@ -184,4 +184,87 @@ describe('AuthProvider Cognito PKCE callback base-path handling', () => {
     });
     expect(getByTestId('auth-required').textContent).toBe('true');
   });
+
+  it('exchanges google_code handoff code and clears query string', async () => {
+    vi.stubEnv('BASE_URL', '/TOKENFUSE/');
+    Object.defineProperty(ENV_CONFIG, 'hasConfiguredBackend', {
+      value: true,
+      configurable: true,
+    });
+    window.history.replaceState({}, '', '/TOKENFUSE/?google_code=opaque-handoff-code-12345');
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+    vi.spyOn(authService, 'fetchAuthConfig').mockResolvedValue({
+      auth_mode: 'local',
+      auth_required: true,
+      cognito_region: '',
+      cognito_user_pool_id: '',
+      cognito_app_client_id: '',
+      cognito_domain: '',
+      dev_login_enabled: false,
+      local_login_enabled: true,
+      google_login_enabled: true,
+    });
+    const exchangeSpy = vi.spyOn(authService, 'exchangeGoogleHandoffCode').mockResolvedValue({
+      authenticated: true,
+      user_id: 'usr-g1',
+      username: 'alice_google',
+      email: 'alice@example.com',
+      groups: [],
+      is_admin: false,
+      auth_mode: 'local',
+    });
+
+    const { getByTestId } = render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('auth-state').textContent).toBe('true:alice_google');
+    });
+    expect(exchangeSpy).toHaveBeenCalledWith('opaque-handoff-code-12345');
+    expect(replaceSpy).toHaveBeenCalledWith({}, document.title, '/TOKENFUSE/');
+    expect(window.location.search).toBe('');
+  });
+
+  it('handles google_error callback parameter cleanly without calling /auth/me', async () => {
+    vi.stubEnv('BASE_URL', '/TOKENFUSE/');
+    Object.defineProperty(ENV_CONFIG, 'hasConfiguredBackend', {
+      value: true,
+      configurable: true,
+    });
+    window.history.replaceState({}, '', '/TOKENFUSE/?google_error=access_denied');
+
+    vi.spyOn(authService, 'fetchAuthConfig').mockResolvedValue({
+      auth_mode: 'local',
+      auth_required: true,
+      cognito_region: '',
+      cognito_user_pool_id: '',
+      cognito_app_client_id: '',
+      cognito_domain: '',
+      dev_login_enabled: false,
+      local_login_enabled: true,
+      google_login_enabled: true,
+    });
+    const meSpy = vi.spyOn(authService, 'fetchAuthMe');
+
+    function ErrorConsumer() {
+      const { isLoading, error } = useAuth();
+      return <div data-testid="auth-err">{isLoading ? 'loading' : (error ?? 'none')}</div>;
+    }
+
+    const { getByTestId } = render(
+      <AuthProvider>
+        <ErrorConsumer />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('auth-err').textContent).toBe('Google sign-in was cancelled.');
+    });
+    expect(meSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('');
+  });
 });

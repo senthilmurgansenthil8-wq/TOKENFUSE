@@ -12,7 +12,10 @@ import hashlib
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -26,6 +29,21 @@ from app.security.auth import (
     require_authenticated_user,
     resolve_auth_mode,
     verify_password,
+)
+from app.security.google_oauth import (
+    GoogleOAuthError,
+    consume_google_link_token,
+    consume_handoff_code,
+    consume_oauth_state,
+    create_google_authorization_request,
+    default_frontend_redirect_uri,
+    exchange_code_for_tokens,
+    is_google_oauth_configured,
+    prepare_google_link_token,
+    resolve_or_create_google_user,
+    store_handoff_code,
+    validate_frontend_redirect_uri,
+    verify_google_id_token,
 )
 from app.security.middleware import rate_limiter
 
@@ -66,6 +84,20 @@ class AuthConfigOut(BaseModel):
     cognito_domain: str = ""
     dev_login_enabled: bool = False
     local_login_enabled: bool = False
+    google_login_enabled: bool = False
+
+
+class GoogleExchangeRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    code: str = Field(..., min_length=16, max_length=256)
+
+
+class GoogleLinkPrepareResponse(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    link_token: str
+    expires_in: int = 120
 
 
 class LocalRegisterRequest(BaseModel):
@@ -138,6 +170,7 @@ def get_auth_config() -> AuthConfigOut:
         cognito_domain=settings.cognito_domain.strip() if mode == "cognito" else "",
         dev_login_enabled=(mode == "dev" and not is_prod),
         local_login_enabled=(mode == "local"),
+        google_login_enabled=(is_google_oauth_configured() and mode == "local"),
     )
 
 
@@ -318,3 +351,171 @@ def get_me(user: Optional[AuthenticatedUser] = Depends(require_authenticated_use
         is_admin=user.is_admin,
         auth_mode=user.auth_mode,
     )
+
+
+def _google_error_redirect(frontend_uri: Optional[str], error_code: str) -> RedirectResponse:
+    target = frontend_uri or default_frontend_redirect_uri()
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Google sign-in failed ({error_code}).",
+        )
+    sep = "&" if "?" in target else "?"
+    resp = RedirectResponse(
+        url=f"{target}{sep}{urlencode({'google_error': error_code})}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.post("/auth/google/link/prepare", response_model=GoogleLinkPrepareResponse, tags=["Auth"])
+def prepare_google_link(
+    user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
+) -> GoogleLinkPrepareResponse:
+    """
+    Issue a short-lived single-use opaque link token so an already-signed-in
+    local user can safely link their Google account without placing a Bearer
+    JWT in redirect URLs.
+    """
+    if resolve_auth_mode() != "local" or not is_google_oauth_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google OAuth is not configured on this server.",
+        )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to link a Google account.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = prepare_google_link_token(user_id=user.user_id)
+    return GoogleLinkPrepareResponse(link_token=token, expires_in=120)
+
+
+@router.get("/auth/google/start", tags=["Auth"])
+def google_oauth_start(
+    redirect_to: Optional[str] = Query(default=None, max_length=512),
+    link_token: Optional[str] = Query(default=None, max_length=256),
+) -> RedirectResponse:
+    """
+    Initiate Google OAuth 2.0 / OIDC Authorization Code Flow with PKCE (`S256`),
+    cryptographic `state`, and `nonce`.
+    """
+    if resolve_auth_mode() != "local" or not is_google_oauth_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google OAuth is not configured on this server.",
+        )
+    try:
+        safe_frontend_uri = validate_frontend_redirect_uri(redirect_to)
+    except GoogleOAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
+
+    link_user_id: Optional[str] = None
+    if link_token:
+        link_user_id = consume_google_link_token(link_token)
+        if not link_user_id:
+            return _google_error_redirect(safe_frontend_uri, "invalid_link_token")
+
+    try:
+        _, auth_url = create_google_authorization_request(
+            frontend_redirect_uri=safe_frontend_uri,
+            link_user_id=link_user_id,
+        )
+    except GoogleOAuthError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.message) from exc
+
+    resp = RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.get("/auth/google/callback", tags=["Auth"])
+def google_oauth_callback(
+    code: Optional[str] = Query(default=None, max_length=2048),
+    state: Optional[str] = Query(default=None, max_length=256),
+    error: Optional[str] = Query(default=None, max_length=128),
+) -> RedirectResponse:
+    """
+    Handle Google's OAuth callback server-side: validate single-use `state`,
+    exchange authorization code with `client_secret` + PKCE `code_verifier`,
+    cryptographically verify Google's RS256 `id_token`, safely resolve/link
+    the local user account, and redirect back with a 60s single-use handoff code.
+    """
+    state_record = consume_oauth_state(state)
+    if state_record is None:
+        return _google_error_redirect(None, "invalid_state")
+
+    target = state_record.frontend_redirect_uri
+    if error:
+        safe_err = "access_denied" if error == "access_denied" else "oauth_error"
+        return _google_error_redirect(target, safe_err)
+
+    if not code or not code.strip():
+        return _google_error_redirect(target, "missing_code")
+
+    if resolve_auth_mode() != "local" or not is_google_oauth_configured():
+        return _google_error_redirect(target, "oauth_disabled")
+
+    try:
+        tokens = exchange_code_for_tokens(code=code.strip(), code_verifier=state_record.code_verifier)
+        identity = verify_google_id_token(
+            id_token=tokens["id_token"],
+            expected_nonce=state_record.nonce,
+        )
+        user_record = resolve_or_create_google_user(
+            _tracker.store._ledger,
+            identity,
+            link_user_id=state_record.link_user_id,
+        )
+    except GoogleOAuthError as exc:
+        return _google_error_redirect(target, exc.code)
+
+    role = str(user_record.get("role") or "user").strip().lower()
+    ttl = max(60, settings.auth_token_ttl_seconds)
+    access_token = issue_local_token(
+        user_id=user_record["user_id"],
+        username=user_record["username"],
+        email=user_record.get("email"),
+        role=role,
+        expires_in_seconds=ttl,
+    )
+    handoff = store_handoff_code(
+        {
+            "access_token": access_token,
+            "token_type": "Bearer",
+            "expires_in": ttl,
+            "user_id": user_record["user_id"],
+            "username": user_record["username"],
+            "is_admin": (role == "admin"),
+        }
+    )
+    sep = "&" if "?" in target else "?"
+    resp = RedirectResponse(
+        url=f"{target}{sep}{urlencode({'google_code': handoff})}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.post("/auth/google/exchange", response_model=LocalAuthResponse, tags=["Auth"])
+def google_oauth_exchange(body: GoogleExchangeRequest) -> LocalAuthResponse:
+    """
+    Exchange a single-use 60-second opaque handoff code for the TOKENFUSE
+    access token response (keeps JWTs out of URLs and browser history).
+    """
+    if resolve_auth_mode() != "local":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Google authentication is disabled.",
+        )
+    payload = consume_handoff_code(body.code)
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google sign-in code. Please try again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return LocalAuthResponse(**payload)

@@ -1,4 +1,5 @@
 import { apiClient, setSessionApiToken } from './apiClient';
+import { ENV_CONFIG } from './config';
 
 export interface AuthConfig {
   auth_mode: 'none' | 'dev' | 'local' | 'cognito';
@@ -9,6 +10,7 @@ export interface AuthConfig {
   cognito_domain: string;
   dev_login_enabled: boolean;
   local_login_enabled?: boolean;
+  google_login_enabled?: boolean;
 }
 
 export interface AuthUser {
@@ -178,6 +180,61 @@ export async function completeCognitoPkceCallback(
   }
   // Short-lived access token kept strictly in memory.
   setSessionApiToken(tokens.access_token);
+  return fetchAuthMe();
+}
+
+export function getGoogleCallbackUri(): string {
+  return `${window.location.origin}${getNormalizedBasePath()}`;
+}
+
+export function getGoogleOAuthErrorMessage(code: string): string {
+  switch (code) {
+    case 'access_denied':
+      return 'Google sign-in was cancelled.';
+    case 'invalid_state':
+    case 'invalid_nonce':
+      return 'Google sign-in session expired or failed security verification. Please try again.';
+    case 'email_not_verified':
+      return 'Your Google email address must be verified to sign in.';
+    case 'unverified_email_exists':
+      return 'An account with this email already exists with an unverified email. Sign in with your username and password first.';
+    case 'account_conflict':
+    case 'google_already_linked':
+      return 'This email or Google account is already linked to another TOKENFUSE user.';
+    case 'oauth_disabled':
+      return 'Google Sign-In is not configured on this server.';
+    case 'invalid_link_token':
+      return 'Your account-linking session expired. Please sign in and try again.';
+    case 'invalid_id_token':
+    case 'token_exchange_failed':
+    case 'missing_code':
+    case 'missing_id_token':
+      return 'Google sign-in could not be verified. Please try again.';
+    default:
+      return 'Google sign-in failed. Please try again.';
+  }
+}
+
+export function startGoogleOAuthFlow(linkToken?: string): void {
+  const apiBase = (ENV_CONFIG.apiBaseUrl || '').replace(/\/+$/, '');
+  const params = new URLSearchParams({
+    redirect_to: getGoogleCallbackUri(),
+  });
+  if (linkToken) {
+    params.set('link_token', linkToken);
+  }
+  window.location.assign(`${apiBase}/api/v1/auth/google/start?${params.toString()}`);
+}
+
+export async function exchangeGoogleHandoffCode(code: string): Promise<AuthUser> {
+  const res = await apiClient.post<{
+    access_token: string;
+    user_id: string;
+    username: string;
+    is_admin: boolean;
+  }>('/api/v1/auth/google/exchange', { code });
+  // Keep issued access token strictly in memory (never localStorage or URL).
+  setSessionApiToken(res.data.access_token);
   return fetchAuthMe();
 }
 

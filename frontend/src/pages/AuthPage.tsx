@@ -54,6 +54,7 @@ export function AuthPage() {
     loginDev,
     loginLocal,
     registerLocal,
+    loginGoogle,
     loginCognito,
     signupCognito,
     retryInit,
@@ -66,6 +67,7 @@ export function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [localMode, setLocalMode] = useState<'login' | 'register'>('login');
   const [submitting, setSubmitting] = useState(false);
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
 
   const shellRef = useRef<HTMLDivElement>(null);
 
@@ -412,22 +414,40 @@ export function AuthPage() {
                     </button>
                   </form>
 
-                  {/* Official Google Sign-In Control (disabled until backend OAuth is implemented) */}
+                  {/* Official Google Sign-In Control (enabled only when backend OAuth is configured) */}
                   <div>
                     <div className="tf-auth-divider mb-3">or</div>
                     <button
                       type="button"
-                      disabled
-                      aria-disabled="true"
-                      title="Google OAuth is not yet configured on this backend."
+                      disabled={!config.google_login_enabled || submitting || googleRedirecting}
+                      aria-disabled={!config.google_login_enabled || submitting || googleRedirecting}
+                      title={
+                        config.google_login_enabled
+                          ? 'Sign in with your Google account'
+                          : 'Google OAuth is not yet configured on this backend.'
+                      }
+                      onClick={() => {
+                        if (!config.google_login_enabled || submitting || googleRedirecting) return;
+                        clearError();
+                        setGoogleRedirecting(true);
+                        loginGoogle();
+                      }}
                       className="tf-auth-google-btn"
                     >
-                      <GoogleLogoIcon />
-                      <span>Continue with Google</span>
+                      {googleRedirecting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <GoogleLogoIcon />
+                      )}
+                      <span>
+                        {googleRedirecting ? 'Redirecting to Google…' : 'Continue with Google'}
+                      </span>
                     </button>
-                    <p className="tf-auth-google-note">
-                      Google Sign-In requires backend OAuth configuration (not enabled yet).
-                    </p>
+                    {!config.google_login_enabled && (
+                      <p className="tf-auth-google-note">
+                        Google Sign-In requires backend OAuth configuration (not enabled yet).
+                      </p>
+                    )}
                   </div>
 
                   <div className="tf-auth-security-note">
