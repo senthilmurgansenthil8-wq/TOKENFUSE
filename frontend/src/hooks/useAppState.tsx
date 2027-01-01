@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/contexts/AuthContext';
 import { pingBackendHealth, setApiBaseUrl } from '@/services/apiClient';
 import { ENV_CONFIG, resolveMockDataMode } from '@/services/config';
 import { telemetrySocket } from '@/services/socketService';
@@ -30,8 +31,8 @@ import type {
 const PREFS_STORAGE_KEY = 'tokenfuse.preferences.v1';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
-  displayName: 'Alex Morgan',
-  email: 'alex.morgan@tokenfuse.ai',
+  displayName: '',
+  email: '',
   organization: 'TokenFuse Labs',
   role: 'Platform Engineer',
   accentTheme: DEFAULT_THEME_ID,
@@ -95,6 +96,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
   const [timeRange, setTimeRange] = useState<TimeRange>(() => loadPreferences().defaultTimeRange);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -237,13 +239,25 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void telemetryService.updateLoopStatus(id, status, useMockData).catch(() => {});
   }, [useMockData]);
 
+  const resolvedPreferences = useMemo<UserPreferences>(() => {
+    const customName = preferences.displayName.trim();
+    const customEmail = preferences.email.trim();
+    const isLegacyDefaultName = customName === 'Alex Morgan';
+    const isLegacyDefaultEmail = customEmail === 'alex.morgan@tokenfuse.ai';
+    return {
+      ...preferences,
+      displayName: (!isLegacyDefaultName && customName) || user?.username || 'User',
+      email: (!isLegacyDefaultEmail && customEmail) || user?.email || '',
+    };
+  }, [preferences, user?.username, user?.email]);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       timeRange,
       setTimeRange,
       globalSearch,
       setGlobalSearch,
-      preferences,
+      preferences: resolvedPreferences,
       themePalette,
       updatePreferences,
       resetPreferences,
@@ -264,7 +278,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [
       timeRange,
       globalSearch,
-      preferences,
+      resolvedPreferences,
       themePalette,
       updatePreferences,
       resetPreferences,

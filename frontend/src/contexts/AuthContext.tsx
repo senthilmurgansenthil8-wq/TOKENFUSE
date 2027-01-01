@@ -173,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionApiToken(null);
     setUser(null);
     setError(null);
+    window.history.replaceState({}, document.title, import.meta.env.BASE_URL || '/');
     logoutSession(config);
   }, [config]);
 
