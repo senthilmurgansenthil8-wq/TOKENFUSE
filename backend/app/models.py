@@ -157,6 +157,7 @@ class HealthResponse(BaseModel):
     status: str = Field(default="ok")
     version: str
     environment: str
+    database: str = Field(description="Database connectivity status only; contains no connection details.")
 
 
 # ---------------------------------------------------------------------------

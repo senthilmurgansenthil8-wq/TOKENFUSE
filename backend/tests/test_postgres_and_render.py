@@ -134,6 +134,13 @@ class TestPostgresPersistenceAndRecovery:
                 "created_at": datetime.now(tz=timezone.utc).isoformat(),
             }
         )
+        pg.create_user(
+            user_id="usr-pg-1",
+            username="pg-user",
+            email="pg-user@example.com",
+            password_hash="hashed-password",
+            role="user",
+        )
 
         # Simulate connection drop and automatic recovery on next read
         pg._conn.close()
@@ -145,6 +152,33 @@ class TestPostgresPersistenceAndRecovery:
         assert pg.get_user_budget_config("user-pg-1")["global_token_limit"] == 50000
         assert len(pg.list_agent_runs(user_id="user-pg-1")) == 1
         assert len(pg.list_agent_runs(user_id="other-user")) == 0
+        pg.close()
+
+        restarted = PostgresLedgerDB(
+            "postgres://user:pass@localhost:5432/tokenfuse",
+            connect_fn=connect_fn,
+        )
+        assert restarted.load_one("pg-req-1") is not None
+        assert restarted.get_user_by_username("PG-USER")["user_id"] == "usr-pg-1"
+        assert restarted.get_user_budget_config("user-pg-1")["global_token_limit"] == 50000
+        assert len(restarted.list_agent_runs(user_id="user-pg-1")) == 1
+        restarted.close()
+
+    def test_postgres_ping_reconnects_after_connection_failure(self, tmp_path):
+        db_file = str(tmp_path / "pg_ping.db")
+        calls = {"n": 0}
+
+        def connect_fn(_dsn: str):
+            calls["n"] += 1
+            return _PgToSqliteConn(db_file)
+
+        pg = PostgresLedgerDB(
+            "postgres://user:pass@localhost:5432/tokenfuse",
+            connect_fn=connect_fn,
+        )
+        pg._conn.close()
+        assert pg.ping() is True
+        assert calls["n"] >= 2
         pg.close()
 
     def test_postgres_connection_failure_raises_ledger_error_without_leaking_dsn(self):
@@ -196,6 +230,7 @@ class TestProductionDatabaseFailClosed:
         monkeypatch.setattr(settings, "cognito_region", "us-east-1")
         monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_pool")
         monkeypatch.setattr(settings, "cognito_app_client_id", "client-123")
+        monkeypatch.setattr(settings, "cognito_domain", "tokenfuse.auth.us-east-1.amazoncognito.com")
         monkeypatch.setattr(settings, "database_url", SecretStr(""))
 
         with pytest.raises(RuntimeError, match="DATABASE_URL"):
@@ -211,6 +246,7 @@ class TestProductionDatabaseFailClosed:
         monkeypatch.setattr(settings, "cognito_region", "us-east-1")
         monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_pool")
         monkeypatch.setattr(settings, "cognito_app_client_id", "client-123")
+        monkeypatch.setattr(settings, "cognito_domain", "tokenfuse.auth.us-east-1.amazoncognito.com")
         monkeypatch.setattr(settings, "database_url", SecretStr(secret_dsn))
 
         def fail_create_ledger(_db_path: str, _database_url: str):

@@ -301,14 +301,24 @@ class PostgresLedgerDB:
 
     def ping(self) -> bool:
         with self._lock:
-            try:
-                conn = self._ensure_connection()
-                with conn.cursor() as cur:
-                    cur.execute("SELECT 1")
-                    cur.fetchone()
-                return True
-            except Exception:
-                return False
+            for attempt in range(2):
+                try:
+                    conn = self._ensure_connection()
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1")
+                        cur.fetchone()
+                    conn.commit()
+                    return True
+                except Exception:
+                    if self._conn is not None:
+                        try:
+                            self._conn.close()
+                        except Exception:
+                            pass
+                    self._conn = None
+                    if attempt == 1:
+                        return False
+            return False
 
     def _run_write(self, sql: str, params: tuple = ()) -> int:
         with self._lock:
@@ -339,8 +349,15 @@ class PostgresLedgerDB:
                     conn = self._ensure_connection()
                     with conn.cursor() as cur:
                         cur.execute(sql, params)
-                        return cur.fetchone() if fetchone else cur.fetchall()
+                        result = cur.fetchone() if fetchone else cur.fetchall()
+                    conn.commit()
+                    return result
                 except Exception as exc:
+                    if self._conn is not None:
+                        try:
+                            self._conn.rollback()
+                        except Exception:
+                            pass
                     if attempt == 0:
                         self._conn = None
                         continue

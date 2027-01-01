@@ -72,7 +72,7 @@ def resolve_auth_mode() -> str:
     In production (`environment == "production"`):
     - `dev` or `none` auth modes are strictly forbidden.
     - `local` requires `AUTH_SECRET` (>= 32 chars).
-    - `cognito` requires Cognito region, user pool ID, and app client ID.
+    - `cognito` requires region, user pool ID, app client ID, and hosted domain.
     """
     env = (settings.environment or "development").strip().lower()
     mode = (settings.auth_mode or "none").strip().lower()
@@ -92,9 +92,11 @@ def resolve_auth_mode() -> str:
             settings.cognito_region.strip()
             and settings.cognito_user_pool_id.strip()
             and settings.cognito_app_client_id.strip()
+            and settings.cognito_domain.strip()
         ):
             raise RuntimeError(
-                "Production environment requires COGNITO_REGION, COGNITO_USER_POOL_ID, and COGNITO_APP_CLIENT_ID."
+                "Production environment requires COGNITO_REGION, COGNITO_USER_POOL_ID, "
+                "COGNITO_APP_CLIENT_ID, and COGNITO_DOMAIN."
             )
         return "cognito"
 
@@ -110,9 +112,11 @@ def validate_auth_startup_config() -> None:
         settings.cognito_region.strip()
         and settings.cognito_user_pool_id.strip()
         and settings.cognito_app_client_id.strip()
+        and settings.cognito_domain.strip()
     ):
         raise RuntimeError(
-            "AUTH_MODE=cognito requires COGNITO_REGION, COGNITO_USER_POOL_ID, and COGNITO_APP_CLIENT_ID."
+            "AUTH_MODE=cognito requires COGNITO_REGION, COGNITO_USER_POOL_ID, "
+            "COGNITO_APP_CLIENT_ID, and COGNITO_DOMAIN."
         )
 
 

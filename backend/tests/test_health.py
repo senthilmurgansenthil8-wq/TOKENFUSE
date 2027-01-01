@@ -15,6 +15,46 @@ def test_health_body_has_status_ok(client):
     assert body["status"] == "ok"
 
 
+def test_health_reports_database_connectivity(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["database"] in ("connected", "not_required")
+
+
+def test_production_health_is_unavailable_when_database_is_unreachable(client, monkeypatch):
+    from app.config import settings
+    from app.gateway import tracker
+
+    class UnavailableLedger:
+        @staticmethod
+        def ping():
+            return False
+
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(tracker.store, "_ledger", UnavailableLedger())
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["status"] == "unavailable"
+    assert response.json()["database"] == "unavailable"
+
+
+def test_production_health_succeeds_when_database_is_reachable(client, monkeypatch):
+    from app.config import settings
+    from app.gateway import tracker
+
+    class HealthyLedger:
+        @staticmethod
+        def ping():
+            return True
+
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(tracker.store, "_ledger", HealthyLedger())
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["database"] == "connected"
+
+
 def test_health_body_has_version(client):
     body = client.get("/health").json()
     assert isinstance(body["version"], str)
