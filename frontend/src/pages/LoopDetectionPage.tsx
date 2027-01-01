@@ -124,10 +124,11 @@ export function LoopDetectionPage() {
         title={useMockData ? 'Unable to load loop telemetry' : 'Loop detection API unavailable'}
         message={
           error instanceof Error
-            ? `${error.message} Live loop detection history API is not yet exposed by the shared backend.`
+            ? error.message
             : 'Backend loop detection endpoint is currently unreachable.'
         }
         onRetry={() => void refetch()}
+        isRetrying={isFetching}
       />
     );
   }

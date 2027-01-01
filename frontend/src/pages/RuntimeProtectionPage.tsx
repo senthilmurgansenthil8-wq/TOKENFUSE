@@ -98,6 +98,7 @@ export function RuntimeProtectionPage() {
             : 'Unable to verify runtime protection status from backend.'
         }
         onRetry={() => void protQuery.refetch()}
+        isRetrying={protQuery.isFetching}
       />
     );
   }

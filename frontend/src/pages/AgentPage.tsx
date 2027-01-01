@@ -88,7 +88,7 @@ export function AgentPage() {
         )}
       </div>
 
-      <SurfaceCard title="Run agent task" subtitle="POST /api/v1/agent/runs · model mock-v1 (mock provider/tools)">
+      <SurfaceCard title="Run agent task" subtitle="POST /api/v1/agent/runs · supports mock-v1 and ollama-local">
         <AgentTaskForm submitting={submitting} onSubmit={handleSubmit} />
 
         {submitting && (

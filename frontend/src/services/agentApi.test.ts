@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentApiError, runAgent } from "./agentApi";
+import { setSessionApiToken } from "./apiClient";
 import type { AgentRunResponse } from "../types/agent";
 
 const RESULT: AgentRunResponse = {
@@ -110,5 +111,27 @@ describe("runAgent", () => {
     await expect(
       runAgent({ task: "x" }, "", fetchFn as typeof fetch),
     ).rejects.toBeInstanceOf(AgentApiError);
+  });
+
+  it("attaches Bearer token when session token is set and surfaces 401 detail", async () => {
+    setSessionApiToken("test-jwt-token");
+    try {
+      const okFetch = vi.fn(async () => jsonResponse(200, RESULT));
+      await runAgent({ task: "echo: hi" }, "", okFetch as typeof fetch);
+      const [, init] = okFetch.mock.calls[0] as unknown as [string, RequestInit];
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-jwt-token");
+
+      const unauthFetch = vi.fn(async () =>
+        jsonResponse(401, { detail: "Authentication required. Provide a valid Bearer access token." }),
+      );
+      await expect(
+        runAgent({ task: "echo: hi" }, "", unauthFetch as typeof fetch),
+      ).rejects.toMatchObject({
+        status: 401,
+        message: "Authentication required. Provide a valid Bearer access token.",
+      });
+    } finally {
+      setSessionApiToken(null);
+    }
   });
 });

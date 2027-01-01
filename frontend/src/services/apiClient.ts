@@ -17,9 +17,13 @@ export function hasSessionApiToken(): boolean {
   return Boolean(sessionApiToken);
 }
 
+export function getSessionApiToken(): string | null {
+  return sessionApiToken;
+}
+
 export const apiClient = axios.create({
   baseURL: ENV_CONFIG.apiBaseUrl,
-  timeout: 10_000,
+  timeout: 30_000,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -82,7 +86,7 @@ export async function pingBackendHealth(): Promise<BackendHealthDetails> {
 
   try {
     const res = await apiClient.get<Record<string, unknown>>(API_ENDPOINTS.healthRoot, {
-      timeout: 3_500,
+      timeout: 15_000,
     });
     const data = res.data && typeof res.data === 'object' ? res.data : {};
     const statusStr = typeof data.status === 'string' ? data.status : 'ok';

@@ -85,10 +85,12 @@ export function ErrorState({
   title = 'Data unavailable – backend integration pending.',
   message = 'The backend service could not be reached or returned an error. Check your backend URL and session authentication in Settings.',
   onRetry,
+  isRetrying = false,
 }: {
   title?: string;
   message?: string;
   onRetry?: () => void;
+  isRetrying?: boolean;
 }) {
   return (
     <div
@@ -104,10 +106,11 @@ export function ErrorState({
         <button
           type="button"
           onClick={onRetry}
-          className="tf-btn-primary mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold"
+          disabled={isRetrying}
+          className="tf-btn-primary mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Retry Request
+          <RefreshCw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+          {isRetrying ? 'Retrying…' : 'Retry Request'}
         </button>
       )}
     </div>

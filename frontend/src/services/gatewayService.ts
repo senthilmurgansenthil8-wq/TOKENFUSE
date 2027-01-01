@@ -33,7 +33,7 @@ interface SharedBackendChatResponse {
  */
 export async function sendGatewayChat(
   request: ChatGatewayRequest,
-  options?: { apiKey?: string; timeoutMs?: number },
+  options?: { apiKey?: string; timeoutMs?: number; signal?: AbortSignal },
 ): Promise<ChatGatewayResponse> {
   const start = performance.now();
   const headers: Record<string, string> = {};
@@ -66,9 +66,11 @@ export async function sendGatewayChat(
   }
 
   try {
+    const defaultTimeout = body.model === 'ollama-local' ? 65_000 : 20_000;
     const res = await apiClient.post<SharedBackendChatResponse>(API_ENDPOINTS.chat, body, {
       headers,
-      timeout: options?.timeoutMs ?? 20_000,
+      timeout: options?.timeoutMs ?? defaultTimeout,
+      signal: options?.signal,
     });
     const data = res.data;
     const roundTripMs = Math.round(performance.now() - start);
@@ -77,7 +79,9 @@ export async function sendGatewayChat(
       completion_tokens: 0,
       total_tokens: 0,
     };
-    const isMock = data.tokens_are_estimated ?? data.provider === 'mock-provider';
+    const isMock = data.provider === 'mock-provider';
+    const isEstimated = data.tokens_are_estimated ?? isMock;
+    const isOllama = data.provider === 'ollama';
 
     return {
       replyText: data.message?.content ?? JSON.stringify(data, null, 2),
@@ -96,7 +100,13 @@ export async function sendGatewayChat(
         totalTokens: usage.total_tokens,
         costUsd: 0,
         currency: 'USD',
-        pricingVersion: isMock ? 'simulated (mock-v1)' : 'actual (provider-reported)',
+        pricingVersion: isMock
+          ? 'simulated (mock-v1)'
+          : isOllama
+            ? isEstimated
+              ? 'local ($0 API cost, est.)'
+              : 'local ($0 API cost, actual)'
+            : 'actual (provider-reported)',
         latencyMs: roundTripMs,
         signature: data.request_id,
         loopDetected: false,
@@ -104,6 +114,9 @@ export async function sendGatewayChat(
       },
     };
   } catch (err) {
+    if (axios.isCancel(err)) {
+      throw new Error('Chat request cancelled.');
+    }
     if (axios.isAxiosError(err)) {
       if (err.code === 'ECONNABORTED') {
         throw new Error('Chat request timed out waiting for the backend.');
