@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.gateway import tracker as _tracker
-from app.gateway.persistence import LedgerError
+from app.gateway.persistence import DuplicateUserError, LedgerError
 from app.security.auth import (
     AuthenticatedUser,
     hash_password,
@@ -30,6 +30,29 @@ from app.security.auth import (
 from app.security.middleware import rate_limiter
 
 router = APIRouter()
+
+# Precomputed once at import time to equalize PBKDF2 work when a username does not exist.
+_DUMMY_PASSWORD_HASH = hash_password("__tokenfuse_timing_equalizer__")
+
+
+def _normalize_optional_email(raw: Optional[str]) -> Optional[str]:
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if "@" not in cleaned or cleaned.startswith("@") or cleaned.endswith("@") or " " in cleaned:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid email address format.",
+        )
+    local, _, domain = cleaned.partition("@")
+    if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid email address format.",
+        )
+    return cleaned
 
 
 class AuthConfigOut(BaseModel):
@@ -141,6 +164,7 @@ def local_register(body: LocalRegisterRequest) -> LocalAuthResponse:
     clean_user = body.username.strip().lower()
     if len(clean_user) < 2:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Username is too short.")
+    clean_email = _normalize_optional_email(body.email)
 
     user_id = f"usr-{uuid.uuid4().hex[:16]}"
     pw_hash = hash_password(body.password)
@@ -148,14 +172,19 @@ def local_register(body: LocalRegisterRequest) -> LocalAuthResponse:
         created = ledger.create_user(
             user_id=user_id,
             username=clean_user,
-            email=body.email.strip() if body.email else None,
+            email=clean_email,
             password_hash=pw_hash,
             role="user",
         )
-    except LedgerError as exc:
+    except DuplicateUserError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with that username already exists.",
+        ) from exc
+    except LedgerError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to persist new user account. Please retry later.",
         ) from exc
 
     ttl = max(60, settings.auth_token_ttl_seconds)
@@ -179,7 +208,7 @@ def local_register(body: LocalRegisterRequest) -> LocalAuthResponse:
 def local_login(body: LocalLoginRequest) -> LocalAuthResponse:
     """
     Application-managed password login (`AUTH_MODE=local`, non-AWS)
-    with per-username brute-force protection.
+    with per-username failed-attempt brute-force protection.
     """
     mode = resolve_auth_mode()
     if mode != "local":
@@ -196,22 +225,36 @@ def local_login(body: LocalLoginRequest) -> LocalAuthResponse:
         )
 
     norm_user = body.username.strip().lower()
-    allowed, retry_after = rate_limiter.allow(f"login-fail:{norm_user}", 5, window_seconds=300.0)
+    fail_key = f"login-fail:{norm_user}"
+    allowed, retry_after = rate_limiter.check(fail_key, 5, window_seconds=300.0)
     if not allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts for this account. Please retry later.",
+            detail="Too many failed login attempts for this account. Please retry later.",
             headers={"Retry-After": str(retry_after)},
         )
 
-    record = ledger.get_user_by_username(norm_user)
-    if record is None or not verify_password(body.password, record["password_hash"]):
+    try:
+        record = ledger.get_user_by_username(norm_user)
+    except LedgerError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User persistence store is unavailable.",
+        ) from exc
+
+    password_ok = verify_password(
+        body.password,
+        record["password_hash"] if record is not None else _DUMMY_PASSWORD_HASH,
+    )
+    if record is None or not password_ok:
+        rate_limiter.record(fail_key, window_seconds=300.0)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    rate_limiter.reset(fail_key)
     role = str(record.get("role") or "user").strip().lower()
     ttl = max(60, settings.auth_token_ttl_seconds)
     token = issue_local_token(

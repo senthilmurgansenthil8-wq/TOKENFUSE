@@ -59,6 +59,7 @@ describe('Phase 26 UI regression fixes', () => {
       loginCognito: vi.fn(),
       signupCognito: vi.fn(),
       logout: vi.fn(),
+      retryInit: vi.fn(),
       clearError: vi.fn(),
     });
 
@@ -97,6 +98,7 @@ describe('Phase 26 UI regression fixes', () => {
       loginCognito: vi.fn(),
       signupCognito: vi.fn(),
       logout: vi.fn(),
+      retryInit: vi.fn(),
       clearError: vi.fn(),
     });
     vi.spyOn(telemetryService, 'fetchModelsCatalog').mockResolvedValue({

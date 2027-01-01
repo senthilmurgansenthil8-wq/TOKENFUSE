@@ -1,16 +1,17 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from './AuthContext';
 import * as authService from '@/services/authService';
 import { ENV_CONFIG } from '@/services/config';
 
 function AuthConsumer() {
-  const { isLoading, isAuthenticated, user, logout } = useAuth();
+  const { isLoading, isAuthenticated, authRequired, user, logout } = useAuth();
   return (
     <div>
       <div data-testid="auth-state">
         {isLoading ? 'loading' : `${isAuthenticated}:${user?.username ?? 'none'}`}
       </div>
+      <div data-testid="auth-required">{String(authRequired)}</div>
       <button type="button" onClick={logout}>
         Logout
       </button>
@@ -157,11 +158,30 @@ describe('AuthProvider Cognito PKCE callback base-path handling', () => {
       expect(getByTestId('auth-state').textContent).toBe('true:alice');
     });
 
-    getByRole('button', { name: 'Logout' }).click();
+    fireEvent.click(getByRole('button', { name: 'Logout' }));
 
     await waitFor(() => {
       expect(getByTestId('auth-state').textContent).toBe('false:none');
     });
     expect(replaceSpy).toHaveBeenCalledWith({}, document.title, '/TOKENFUSE/');
+  });
+
+  it('fails closed when backend is configured but fetchAuthConfig fails', async () => {
+    Object.defineProperty(ENV_CONFIG, 'hasConfiguredBackend', {
+      value: true,
+      configurable: true,
+    });
+    vi.spyOn(authService, 'fetchAuthConfig').mockRejectedValue(new Error('Network error'));
+
+    const { getByTestId } = render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('auth-state').textContent).toBe('false:none');
+    });
+    expect(getByTestId('auth-required').textContent).toBe('true');
   });
 });

@@ -626,6 +626,15 @@ class RuntimeMonitor:
                     logger.error("loop_event_list_failed")
             return list(self._mem_loop_events[:limit])
 
+    def get_loop_event(self, event_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            if self._ledger is not None:
+                try:
+                    return self._ledger.get_loop_event(event_id)
+                except Exception:
+                    logger.error("loop_event_get_failed")
+            return next((e for e in self._mem_loop_events if e.get("event_id") == event_id), None)
+
     def update_loop_status(self, event_id: str, status: str) -> bool:
         now = _utc_now_iso()
         with self._lock:
@@ -737,16 +746,25 @@ class RuntimeMonitor:
     # ------------------------------------------------------------------
 
     def get_pricing_table(self) -> List[Dict[str, Any]]:
-        from app.engines.cost import PRICING_REGISTRY
+        from app.engines.cost import GEMINI_PRICING_LABEL, PRICING_REGISTRY
 
         with self._lock:
             table: Dict[str, Dict[str, Any]] = {}
             for model_name, entry in PRICING_REGISTRY.items():
                 is_mock_model = model_name == "mock-v1"
                 is_ollama_model = model_name == "ollama-local"
+                is_gemini_model = model_name.startswith("gemini-")
                 table[model_name] = {
                     "model": model_name,
-                    "provider": "mock-provider" if is_mock_model else ("ollama" if is_ollama_model else "configured"),
+                    "provider": (
+                        "mock-provider"
+                        if is_mock_model
+                        else (
+                            "ollama"
+                            if is_ollama_model
+                            else ("gemini" if is_gemini_model else "configured")
+                        )
+                    ),
                     "input_per_million": str(entry.input_per_million),
                     "output_per_million": str(entry.output_per_million),
                     "currency": "USD",
@@ -754,7 +772,11 @@ class RuntimeMonitor:
                     "label": (
                         "Default mock pricing (simulated)"
                         if is_mock_model
-                        else ("Local Ollama inference ($0 API cost)" if is_ollama_model else "Registry default")
+                        else (
+                            "Local Ollama inference ($0 API cost)"
+                            if is_ollama_model
+                            else (GEMINI_PRICING_LABEL if is_gemini_model else "Registry default")
+                        )
                     ),
                     "updated_at": "",
                 }

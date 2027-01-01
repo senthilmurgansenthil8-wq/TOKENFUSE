@@ -118,7 +118,38 @@ PRICING_REGISTRY: Dict[str, PricingEntry] = {
         input_per_million=_d("4.00"),
         output_per_million=_d("20.00"),
     ),
+    # Google Gemini Developer API paid-tier list-rate estimates (USD per 1M tokens;
+    # thinking tokens billed as output). Eligible Google AI Studio free-tier usage
+    # may have zero API charges, so these figures are estimates — not verified bills.
+    "gemini-3.5-flash-lite": PricingEntry(
+        input_per_million=_d("0.30"),
+        output_per_million=_d("2.50"),
+    ),
+    "gemini-helium": PricingEntry(
+        input_per_million=_d("1.50"),
+        output_per_million=_d("7.50"),
+    ),
+    "gemini-4-neon": PricingEntry(
+        input_per_million=_d("3.00"),
+        output_per_million=_d("15.00"),
+    ),
+    "gemini-4-carbon": PricingEntry(
+        input_per_million=_d("4.00"),
+        output_per_million=_d("20.00"),
+    ),
+    "gemini-4-hydrogen": PricingEntry(
+        input_per_million=_d("1.50"),
+        output_per_million=_d("7.50"),
+    ),
+    "gemini-2.5-flash-lite": PricingEntry(
+        input_per_million=_d("0.10"),
+        output_per_million=_d("0.40"),
+    ),
 }
+
+GEMINI_PRICING_LABEL = (
+    "Paid-tier list-rate estimate (eligible Google AI Studio free-tier usage may have $0 API charges)"
+)
 
 _MILLION = Decimal("1_000_000")
 

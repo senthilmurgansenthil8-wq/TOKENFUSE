@@ -293,6 +293,8 @@ def dispatch(
                 duration_ms=_t,
                 status=RequestStatus.BUDGET_EXCEEDED if exc.policy == "request_token_limit" else RequestStatus.PROVIDER_ERROR,
                 error_detail=f"Protection blocked: {exc.policy}",
+                language=detected_lang,
+                user_id=request.user_id,
             )
             blocked_intervention = InterventionResult(
                 intervention_type=(
@@ -363,6 +365,8 @@ def dispatch(
             duration_ms=_t,
             status=RequestStatus.BUDGET_EXCEEDED,
             error_detail=f"Token budget exceeded in scope '{exc.scope}'.",
+            language=detected_lang,
+            user_id=request.user_id,
         )
         raise BudgetError(
             f"Predicted token consumption {prediction.predicted_tokens} "
@@ -445,6 +449,7 @@ def dispatch(
             duration_ms=_t,
             status=RequestStatus.PROVIDER_ERROR,
             error_detail=f"Provider raised {type(exc).__name__}",
+            language=detected_lang,
             user_id=request.user_id,
         )
         if budget_guardian is None and circuit_breaker is None:
@@ -486,6 +491,8 @@ def dispatch(
             error_detail=(
                 f"Intervention blocked: {intervention_result.intervention_type.value}"
             ),
+            language=detected_lang,
+            user_id=request.user_id,
         )
         raise InterventionBlockedError(
             intervention_result.message,
@@ -568,7 +575,7 @@ def dispatch(
                 completion_tokens=0,
                 model=response.model_name,
                 provider=response.provider_name,
-                tokens_are_estimated=(response.provider_name == "mock-provider"),
+                tokens_are_estimated=bool(_tokens_est),
                 registry=runtime_monitor.get_effective_pricing_registry(),
             ).total_cost
             runtime_monitor.record_optimization_run(

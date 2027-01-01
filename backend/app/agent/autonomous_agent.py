@@ -33,8 +33,8 @@ Loop detection is consulted after every subtask (via the context's
 backend LoopDetector).  ABORT/ESCALATE results stop the run; BACKOFF
 and WARN only record warnings.
 
-Only the ``mock-v1`` model/provider exists in this codebase; the agent
-does not claim real vendor LLM support.
+LLM steps route through the gateway's registered provider map (``mock-v1`` by
+default, plus any configured Ollama, OpenAI, Anthropic, or Google Gemini models).
 """
 
 from __future__ import annotations

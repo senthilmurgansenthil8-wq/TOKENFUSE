@@ -57,6 +57,10 @@ class LedgerError(Exception):
     """
 
 
+class DuplicateUserError(LedgerError):
+    """Raised when attempting to create a user whose username already exists."""
+
+
 # ---------------------------------------------------------------------------
 # Schema
 # ---------------------------------------------------------------------------
@@ -742,6 +746,29 @@ class LedgerDB:
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to list loop events.") from exc
 
+    def get_loop_event(self, event_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            try:
+                r = self._conn.execute(
+                    "SELECT event_id, signature_hash, action_id, outcome, model, provider, agent_id, task_id, "
+                    "repetition_count, confidence, severity, status, reason, recommended_action, "
+                    "evidence_json, detected_at, updated_at FROM loop_events WHERE event_id = ?",
+                    (event_id,),
+                ).fetchone()
+                if r is None:
+                    return None
+                return {
+                    "event_id": r[0], "signature_hash": r[1], "action_id": r[2],
+                    "outcome": r[3], "model": r[4], "provider": r[5],
+                    "agent_id": r[6], "task_id": r[7], "repetition_count": r[8],
+                    "confidence": r[9], "severity": r[10], "status": r[11],
+                    "reason": r[12], "recommended_action": r[13],
+                    "evidence": json.loads(r[14]) if r[14] else {},
+                    "detected_at": r[15], "updated_at": r[16],
+                }
+            except sqlite3.Error as exc:
+                raise LedgerError("Failed to fetch loop event.") from exc
+
     def update_loop_status(self, event_id: str, status: str, updated_at: str) -> bool:
         with self._lock:
             try:
@@ -1076,7 +1103,7 @@ class LedgerDB:
                     (user_id, norm_username, email, password_hash, role, created_at),
                 )
             except sqlite3.IntegrityError as exc:
-                raise LedgerError("Username already exists.") from exc
+                raise DuplicateUserError("Username already exists.") from exc
             except sqlite3.Error as exc:
                 raise LedgerError("Failed to create user.") from exc
         return {

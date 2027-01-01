@@ -20,6 +20,7 @@ from app.engines.language import (
 from app.gateway import tracker as _tracker
 from app.gateway.persistence import LedgerDB, LedgerError
 from app.logging_config import get_logger
+from app.security.auth import AuthenticatedUser, get_optional_user, resolve_auth_mode
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -75,12 +76,18 @@ class LanguageDetectResponse(BaseModel):
 )
 def list_languages(
     ledger: Optional[LedgerDB] = Depends(_get_ledger),
+    user: Optional[AuthenticatedUser] = Depends(get_optional_user),
 ) -> LanguagesListResponse:
     req_counts: Counter[str] = Counter()
     tok_counts: Counter[str] = Counter()
-    if ledger is not None:
+    mode = resolve_auth_mode()
+    include_usage = (mode == "none") or (user is not None)
+    if ledger is not None and include_usage:
         try:
             for rec in ledger.load_all():
+                if user is not None and not user.is_admin:
+                    if getattr(rec, "user_id", None) != user.user_id:
+                        continue
                 lang = getattr(rec, "language", "unknown") or "unknown"
                 req_counts[lang] += 1
                 tok_counts[lang] += rec.total_tokens

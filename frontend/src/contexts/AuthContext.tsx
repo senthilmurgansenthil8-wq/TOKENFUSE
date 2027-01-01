@@ -27,6 +27,7 @@ interface AuthContextValue {
   loginCognito: () => Promise<void>;
   signupCognito: () => Promise<void>;
   logout: () => void;
+  retryInit: () => void;
   clearError: () => void;
 }
 
@@ -37,6 +38,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [initAttempt, setInitAttempt] = useState(0);
+
+  const retryInit = useCallback(() => {
+    setError(null);
+    setIsLoading(true);
+    setInitAttempt((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             cognito_app_client_id: '',
             cognito_domain: '',
             dev_login_enabled: false,
+            local_login_enabled: false,
           };
           setConfig(staticCfg);
           setUser({
@@ -103,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } catch (err) {
         if (active) {
+          setConfig(null);
+          setUser(null);
           setError(err instanceof Error ? err.message : 'Unable to initialize authentication.');
         }
       } finally {
@@ -113,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initAttempt]);
 
   const loginDev = useCallback(async (username: string, email?: string) => {
     setError(null);
@@ -177,7 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logoutSession(config);
   }, [config]);
 
-  const authRequired = Boolean(config?.auth_required);
+  // Fail closed when a backend is configured but auth config failed to load.
+  const authRequired = config ? Boolean(config.auth_required) : ENV_CONFIG.hasConfiguredBackend;
   const isAuthenticated = !authRequired || Boolean(user?.authenticated);
 
   return (
@@ -195,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginCognito,
         signupCognito,
         logout,
+        retryInit,
         clearError: () => setError(null),
       }}
     >

@@ -37,6 +37,10 @@ const FALLBACK_MODELS = [
   { id: 'claude-haiku-5-5', model: 'claude-haiku-5-5', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
   { id: 'claude-sonnet-5-6', model: 'claude-sonnet-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
   { id: 'claude-opus-5-6', model: 'claude-opus-5-6', provider: 'anthropic', available: false, availability_reason: 'Anthropic credentials are not configured.', is_mock: false },
+  { id: 'gemini-3.5-flash-lite', model: 'gemini-3.5-flash-lite', provider: 'gemini', available: false, availability_reason: 'Google Gemini credentials are not configured.', is_mock: false },
+  { id: 'gemini-helium', model: 'gemini-helium', provider: 'gemini', available: false, availability_reason: 'Google Gemini credentials are not configured.', is_mock: false },
+  { id: 'gemini-4-neon', model: 'gemini-4-neon', provider: 'gemini', available: false, availability_reason: 'Google Gemini credentials are not configured.', is_mock: false },
+  { id: 'gemini-4-carbon', model: 'gemini-4-carbon', provider: 'gemini', available: false, availability_reason: 'Google Gemini credentials are not configured.', is_mock: false },
   { id: 'ollama-local', model: 'llama3.2', provider: 'ollama', available: false, availability_reason: 'Ollama is not configured (set OLLAMA_BASE_URL on a local backend).', is_mock: false },
   { id: 'mock-v1', model: 'mock-v1', provider: 'mock-provider', available: true, availability_reason: 'Mock provider ready (local development/testing only).', is_mock: true },
 ];
@@ -44,6 +48,7 @@ const FALLBACK_MODELS = [
 const PROVIDER_LABELS: Record<string, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic Claude',
+  gemini: 'Google Gemini',
   ollama: 'Ollama (Local)',
   'mock-provider': 'Mock (Dev/Test)',
 };

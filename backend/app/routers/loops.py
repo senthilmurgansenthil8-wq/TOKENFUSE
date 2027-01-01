@@ -169,12 +169,12 @@ def update_loop_event_status(
     user: Optional[AuthenticatedUser] = Depends(require_authenticated_user),
 ) -> Dict[str, Any]:
     if user is not None and not user.is_admin:
-        events = runtime_monitor.list_loop_events(limit=500)
-        match = next((e for e in events if e.get("event_id") == event_id), None)
-        if match is not None:
-            owner = match.get("agent_id", "")
-            resource_uid = owner[5:] if owner.startswith("user:") else None
-            assert_resource_owner(user=user, resource_user_id=resource_uid)
+        match = runtime_monitor.get_loop_event(event_id)
+        if match is None:
+            raise HTTPException(status_code=404, detail=f"Loop event '{event_id}' not found.")
+        owner = match.get("agent_id", "")
+        resource_uid = owner[5:] if owner.startswith("user:") else None
+        assert_resource_owner(user=user, resource_user_id=resource_uid)
     updated = runtime_monitor.update_loop_status(event_id, body.status)
     if not updated:
         raise HTTPException(status_code=404, detail=f"Loop event '{event_id}' not found.")

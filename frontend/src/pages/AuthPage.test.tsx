@@ -35,6 +35,7 @@ describe('AuthPage local application-managed auth UI', () => {
       loginCognito: vi.fn(),
       signupCognito: vi.fn(),
       logout: vi.fn(),
+      retryInit: vi.fn(),
       clearError: vi.fn(),
     });
 
@@ -62,5 +63,31 @@ describe('AuthPage local application-managed auth UI', () => {
       expect(registerLocal).toHaveBeenCalledWith('alice', 'NewPassword123!', undefined);
     });
     expect(storageSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows offline retry card instead of dev login form when config is null', () => {
+    const retryInit = vi.fn();
+    vi.spyOn(AuthCtx, 'useAuth').mockReturnValue({
+      config: null,
+      user: null,
+      isLoading: false,
+      error: 'Network error',
+      authRequired: true,
+      isAuthenticated: false,
+      loginDev: vi.fn(),
+      loginLocal: vi.fn(),
+      registerLocal: vi.fn(),
+      loginCognito: vi.fn(),
+      signupCognito: vi.fn(),
+      logout: vi.fn(),
+      retryInit,
+      clearError: vi.fn(),
+    });
+
+    render(<AuthPage />);
+    expect(screen.getByText('Authentication Service Unavailable')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Dev Mode/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Retry Connection/i }));
+    expect(retryInit).toHaveBeenCalledTimes(1);
   });
 });

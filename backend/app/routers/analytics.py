@@ -127,14 +127,16 @@ def _apply_filters(
 
 def _compute_cost_summary(records: List[UsageRecord]) -> CostSummary:
     """
-    Compute aggregate simulated cost from a list of records.
+    Compute aggregate cost from a list of records using the effective
+    pricing registry (default rates plus persisted overrides).
 
-    Uses the same PRICING_REGISTRY as the cost engine.  Results are
-    marked is_simulated=True when any record used the mock provider.
+    Results are marked is_simulated=True when any successful record used
+    estimated/mock tokens or $0 simulated pricing.
     """
-    total_input  = Decimal("0")
+    total_input = Decimal("0")
     total_output = Decimal("0")
     any_simulated = False
+    registry = runtime_monitor.get_effective_pricing_registry()
 
     for rec in records:
         if rec.status != RequestStatus.SUCCESS:
@@ -145,10 +147,11 @@ def _compute_cost_summary(records: List[UsageRecord]) -> CostSummary:
             model=rec.model,
             provider=rec.provider,
             tokens_are_estimated=rec.tokens_are_estimated,
+            registry=registry,
         )
-        total_input  += result.input_cost
+        total_input += result.input_cost
         total_output += result.output_cost
-        if rec.tokens_are_estimated:
+        if rec.tokens_are_estimated or result.status == CostStatus.SIMULATED:
             any_simulated = True
 
     return CostSummary(
@@ -458,7 +461,8 @@ def cost_analytics(
         p_b["tokens"] += r.total_tokens
         p_b["requests"] += 1
 
-        mod_b = by_model.setdefault(r.model, {"model": r.model, "provider": r.provider, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0, "requests": 0, "cost_status": str(res.status)})
+        mod_key = (r.provider, r.model)
+        mod_b = by_model.setdefault(mod_key, {"model": r.model, "provider": r.provider, "input_cost": Decimal("0"), "output_cost": Decimal("0"), "total_cost": Decimal("0"), "tokens": 0, "requests": 0, "cost_status": str(res.status)})
         mod_b["input_cost"] += res.input_cost
         mod_b["output_cost"] += res.output_cost
         mod_b["total_cost"] += res.total_cost
@@ -486,7 +490,7 @@ def cost_analytics(
     return {
         "currency": "USD",
         "cost_basis": cost_basis,
-        "is_estimated": True,
+        "is_estimated": (cost_basis == "estimated"),
         "totals": {
             "input_cost_usd": str(total_input_cost),
             "output_cost_usd": str(total_output_cost),
@@ -498,8 +502,17 @@ def cost_analytics(
         "by_provider": [_ser(dict(v)) for v in by_provider.values()],
         "by_model": [_ser(dict(v)) for v in by_model.values()],
         "note": (
-            "Calculated from configured per-1M-token pricing rates. "
-            "Estimates are not actual provider invoices."
+            (
+                "Calculated from configured paid-tier list-rate estimates per 1M tokens. "
+                "Estimates are not actual provider invoices; eligible Google AI Studio "
+                "free-tier usage may have zero API charges, and $0 is not assumed without "
+                "verified billing data."
+                if "gemini" in by_provider
+                else (
+                    "Calculated from configured per-1M-token pricing rates. "
+                    "Estimates are not actual provider invoices."
+                )
+            )
             if cost_basis == "estimated"
             else "Mock provider pricing is $0.00 (simulated). Configure rates via POST /api/v1/analytics/pricing for estimated costs."
         ),
@@ -532,6 +545,8 @@ def set_pricing(
     except InvalidOperation as exc:
         raise HTTPException(status_code=400, detail="Pricing values must be valid decimal numbers.") from exc
 
+    if not inp.is_finite() or not out.is_finite():
+        raise HTTPException(status_code=400, detail="Pricing values must be finite decimal numbers.")
     if inp < Decimal("0") or out < Decimal("0"):
         raise HTTPException(status_code=400, detail="Pricing rates must be >= 0.")
 

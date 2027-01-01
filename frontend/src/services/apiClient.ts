@@ -50,6 +50,11 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+interface NormalizedApiError extends Error {
+  code?: string;
+  httpStatus?: number;
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ message?: string; detail?: string }>) => {
@@ -65,9 +70,14 @@ apiClient.interceptors.response.use(
           : error.response?.status === 404
             ? 'Endpoint not found on the configured backend (HTTP 404).'
             : error.message || 'Network error while contacting TOKENFUSE API.');
-    return Promise.reject(new Error(message));
+    const wrapped = new Error(message) as NormalizedApiError;
+    wrapped.code = error.code;
+    wrapped.httpStatus = error.response?.status;
+    return Promise.reject(wrapped);
   },
 );
+
+const HEALTH_TIMEOUT_MS = 15_000;
 
 export async function pingBackendHealth(): Promise<BackendHealthDetails> {
   const start = performance.now();
@@ -86,7 +96,7 @@ export async function pingBackendHealth(): Promise<BackendHealthDetails> {
 
   try {
     const res = await apiClient.get<Record<string, unknown>>(API_ENDPOINTS.healthRoot, {
-      timeout: 15_000,
+      timeout: HEALTH_TIMEOUT_MS,
     });
     const data = res.data && typeof res.data === 'object' ? res.data : {};
     const statusStr = typeof data.status === 'string' ? data.status : 'ok';
@@ -109,7 +119,7 @@ export async function pingBackendHealth(): Promise<BackendHealthDetails> {
     if (axios.isAxiosError(err)) {
       if (err.code === 'ECONNABORTED') {
         errorType = 'timeout';
-        message = 'Health check timed out after 3.5 seconds.';
+        message = `Health check timed out after ${HEALTH_TIMEOUT_MS / 1000} seconds.`;
       } else if (err.response) {
         errorType = 'http';
         httpStatus = err.response.status;
@@ -119,7 +129,18 @@ export async function pingBackendHealth(): Promise<BackendHealthDetails> {
         message = 'Could not reach backend server. Verify URL, server status, and CORS settings.';
       }
     } else if (err instanceof Error) {
-      message = err.message;
+      const normalized = err as NormalizedApiError;
+      if (normalized.code === 'ECONNABORTED') {
+        errorType = 'timeout';
+        message = `Health check timed out after ${HEALTH_TIMEOUT_MS / 1000} seconds.`;
+      } else if (typeof normalized.httpStatus === 'number') {
+        errorType = 'http';
+        httpStatus = normalized.httpStatus;
+        message = `Backend returned HTTP ${normalized.httpStatus} on GET /health.`;
+      } else {
+        errorType = 'network';
+        message = normalized.message;
+      }
     }
 
     return {

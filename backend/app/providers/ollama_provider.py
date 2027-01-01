@@ -170,7 +170,15 @@ class OllamaProviderAdapter:
             settings, "ollama_timeout_seconds", settings.ai_request_timeout_seconds
         )
         self._client_factory = client_factory
-        self.last_usage_was_estimated: bool = False
+        self._tls = threading.local()
+
+    @property
+    def last_usage_was_estimated(self) -> bool:
+        return bool(getattr(self._tls, "last_usage_was_estimated", False))
+
+    @last_usage_was_estimated.setter
+    def last_usage_was_estimated(self, value: bool) -> None:
+        self._tls.last_usage_was_estimated = bool(value)
 
     @property
     def MODEL_NAME(self) -> str:

@@ -210,6 +210,9 @@ def _verify_local_jwt(token: str) -> AuthenticatedUser:
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token encoding.") from exc
 
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token structure.")
+
     if header.get("alg") != "HS256":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unsupported token algorithm.")
 
@@ -223,7 +226,7 @@ def _verify_local_jwt(token: str) -> AuthenticatedUser:
 
     now = int(time.time())
     exp = payload.get("exp")
-    if not isinstance(exp, int) or exp < now:
+    if isinstance(exp, bool) or not isinstance(exp, int) or exp < now:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired.")
     if payload.get("token_use") != "access":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token_use; expected access token.")
@@ -302,6 +305,9 @@ def _verify_dev_jwt(token: str) -> AuthenticatedUser:
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token encoding.") from exc
 
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token structure.")
+
     if header.get("alg") != "HS256":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unsupported token algorithm.")
 
@@ -315,7 +321,7 @@ def _verify_dev_jwt(token: str) -> AuthenticatedUser:
 
     now = int(time.time())
     exp = payload.get("exp")
-    if not isinstance(exp, int) or exp < now:
+    if isinstance(exp, bool) or not isinstance(exp, int) or exp < now:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired.")
     if payload.get("token_use") != "access":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token_use; expected access token.")
@@ -405,6 +411,9 @@ def _verify_cognito_jwt(token: str) -> AuthenticatedUser:
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token encoding.") from exc
 
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bearer token structure.")
+
     # Explicitly restrict signing algorithm to RS256 (Cognito User Pools standard).
     if header.get("alg") != "RS256":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unsupported token signing algorithm.")
@@ -431,7 +440,7 @@ def _verify_cognito_jwt(token: str) -> AuthenticatedUser:
 
     now = int(time.time())
     exp = payload.get("exp")
-    if not isinstance(exp, (int, float)) or int(exp) < (now - 30):
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or int(exp) < (now - 30):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired.")
     if payload.get("iss") != issuer:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token issuer.")
@@ -494,6 +503,25 @@ async def require_authenticated_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return verify_bearer_token(credentials.credentials)
+
+
+async def get_optional_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+) -> Optional[AuthenticatedUser]:
+    """
+    Return the verified caller when a Bearer token is supplied, or None when
+    unauthenticated. Never raises when credentials are omitted; invalid tokens
+    are treated as unauthenticated (None) so catalog endpoints stay safe.
+    """
+    mode = resolve_auth_mode()
+    if mode == "none":
+        return None
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        return verify_bearer_token(credentials.credentials)
+    except HTTPException:
+        return None
 
 
 async def require_admin(

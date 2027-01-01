@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.engines.budget_guardian import BudgetConfig, BudgetSnapshot, TokenBudgetGuardian
+from app.engines.budget_guardian import BudgetConfig, BudgetSnapshot, TokenBudgetGuardian, WarningLevel
 from app.engines.runtime_monitor import runtime_monitor
 from app.gateway import _default_budget_guardian, tracker as _tracker
 from app.logging_config import get_logger
@@ -35,6 +35,19 @@ from app.security.auth import AuthenticatedUser, require_authenticated_user
 
 router = APIRouter()
 logger = get_logger(__name__)
+
+
+def _user_warning_level(consumed: int, limit: int) -> str:
+    if limit <= 0:
+        return WarningLevel.EXHAUSTED.value
+    ratio = consumed / limit
+    if ratio >= 1.0:
+        return WarningLevel.EXHAUSTED.value
+    if ratio >= 0.90:
+        return WarningLevel.STRONG_WARNING.value
+    if ratio >= 0.75:
+        return WarningLevel.WARNING.value
+    return WarningLevel.NORMAL.value
 
 
 class BudgetConfigIn(BaseModel):
@@ -103,7 +116,7 @@ def budget_overview(
         consumed = _user_consumed_tokens(user.user_id)
         remaining = max(0, limit_global - consumed)
         pct = round((consumed / limit_global) * 100.0, 4) if limit_global > 0 else 0.0
-        warning = "exceeded" if consumed >= limit_global else ("critical" if pct >= 90 else ("warning" if pct >= 75 else "normal"))
+        warning = _user_warning_level(consumed, limit_global)
         user_snap = BudgetScopeStatus(
             scope=f"user:{user.user_id}",
             scope_kind="agent",
@@ -186,7 +199,7 @@ def update_budget_config(
                 reserved_tokens=0,
                 remaining_tokens=remaining,
                 utilization_pct=pct,
-                warning_level="normal",
+                warning_level=_user_warning_level(consumed, new_cfg.global_token_limit),
                 blocked_request_count=0,
                 recommendation=None,
             ).model_dump(),

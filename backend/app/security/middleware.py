@@ -25,9 +25,21 @@ logger = get_logger(__name__)
 class SlidingWindowRateLimiter:
     """Thread-safe in-memory sliding-window rate limiter keyed by client IP + bucket."""
 
+    _PRUNE_THRESHOLD = 1024
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._hits: Dict[str, Deque[float]] = {}
+        self._ops = 0
+
+    def _prune_expired_unlocked(self, now: float, window_seconds: float) -> None:
+        self._ops += 1
+        if len(self._hits) < self._PRUNE_THRESHOLD and (self._ops % 256) != 0:
+            return
+        cutoff = now - window_seconds
+        empty_keys = [k for k, dq in self._hits.items() if not dq or dq[-1] <= cutoff]
+        for k in empty_keys:
+            self._hits.pop(k, None)
 
     def allow(self, key: str, limit: int, window_seconds: float = 60.0) -> tuple[bool, int]:
         if limit <= 0:
@@ -35,6 +47,7 @@ class SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            self._prune_expired_unlocked(now, max(window_seconds, 300.0))
             dq = self._hits.setdefault(key, deque())
             while dq and dq[0] <= cutoff:
                 dq.popleft()
@@ -44,9 +57,46 @@ class SlidingWindowRateLimiter:
             dq.append(now)
             return True, 0
 
+    def check(self, key: str, limit: int, window_seconds: float = 60.0) -> tuple[bool, int]:
+        """Check whether *key* is currently under *limit* without recording a hit."""
+        if limit <= 0:
+            return True, 0
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            dq = self._hits.get(key)
+            if not dq:
+                return True, 0
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if not dq:
+                self._hits.pop(key, None)
+                return True, 0
+            if len(dq) >= limit:
+                retry_after = max(1, int(window_seconds - (now - dq[0])) + 1)
+                return False, retry_after
+            return True, 0
+
+    def record(self, key: str, window_seconds: float = 60.0) -> None:
+        """Record a single event (e.g. a failed login attempt) for *key*."""
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            self._prune_expired_unlocked(now, max(window_seconds, 300.0))
+            dq = self._hits.setdefault(key, deque())
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            dq.append(now)
+
+    def reset(self, key: str) -> None:
+        """Clear recorded events for *key* (e.g. after a successful login)."""
+        with self._lock:
+            self._hits.pop(key, None)
+
     def clear(self) -> None:
         with self._lock:
             self._hits.clear()
+            self._ops = 0
 
 
 rate_limiter = SlidingWindowRateLimiter()

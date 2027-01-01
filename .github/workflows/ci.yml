@@ -46,6 +46,8 @@ jobs:
         run: npm ci
       - name: TypeScript typecheck
         run: npm run typecheck
+      - name: Run unit tests
+        run: npm test
       - name: Production build
         env:
           VITE_USE_MOCK_DATA: 'true'

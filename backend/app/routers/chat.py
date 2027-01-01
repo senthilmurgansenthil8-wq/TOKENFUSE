@@ -49,7 +49,7 @@ async def chat(
     """
     Route a chat-completion request through the TOKENFUSE gateway.
 
-    - **model**: which logical model to use (currently only `mock-v1`).
+    - **model**: which logical model to use (`mock-v1`, `ollama-local`, OpenAI, Anthropic, or Google Gemini models registered in `app.gateway.router`).
     - **messages**: ordered conversation history; the last message must be from the user.
     - **max_tokens**: optional cap on response length (1–4096).
     """

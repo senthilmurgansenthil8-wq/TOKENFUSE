@@ -13,7 +13,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from app.gateway.persistence import LedgerError
+from app.gateway.persistence import DuplicateUserError, LedgerError
 from app.gateway.tracker import RequestStatus, UsageRecord
 from app.logging_config import get_logger
 
@@ -260,7 +260,7 @@ class PostgresLedgerDB:
                 return self._connect_fn(self._dsn)
             import psycopg
 
-            return psycopg.connect(self._dsn, autocommit=False)
+            return psycopg.connect(self._dsn, autocommit=False, connect_timeout=10)
         except Exception as exc:
             logger.error("postgres_connect_failed error=%s", type(exc).__name__)
             raise LedgerError("Failed to connect to PostgreSQL database.") from exc
@@ -269,6 +269,14 @@ class PostgresLedgerDB:
         if self._conn is None or getattr(self._conn, "closed", False):
             self._conn = self._open_connection()
         return self._conn
+
+    def _discard_connection(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -310,7 +318,7 @@ class PostgresLedgerDB:
             except Exception:
                 return False
 
-    def _run_write(self, sql: str, params: tuple = ()) -> int:
+    def _run_write(self, sql: str, params: tuple = (), *, duplicate_exc: bool = False) -> int:
         with self._lock:
             for attempt in range(2):
                 try:
@@ -326,8 +334,11 @@ class PostgresLedgerDB:
                             self._conn.rollback()
                         except Exception:
                             pass
-                    if attempt == 0 and "Integrity" not in type(exc).__name__ and "UniqueViolation" not in type(exc).__name__:
-                        self._conn = None
+                    is_integrity = "Integrity" in type(exc).__name__ or "UniqueViolation" in type(exc).__name__
+                    if duplicate_exc and is_integrity:
+                        raise DuplicateUserError("Username already exists.") from exc
+                    if attempt == 0 and not is_integrity:
+                        self._discard_connection()
                         continue
                     raise LedgerError("PostgreSQL write failed.") from exc
             raise LedgerError("PostgreSQL write failed.")
@@ -341,8 +352,13 @@ class PostgresLedgerDB:
                         cur.execute(sql, params)
                         return cur.fetchone() if fetchone else cur.fetchall()
                 except Exception as exc:
+                    if self._conn is not None:
+                        try:
+                            self._conn.rollback()
+                        except Exception:
+                            pass
                     if attempt == 0:
-                        self._conn = None
+                        self._discard_connection()
                         continue
                     raise LedgerError("PostgreSQL query failed.") from exc
             raise LedgerError("PostgreSQL query failed.")
@@ -647,12 +663,45 @@ class PostgresLedgerDB:
                 "status": r[11],
                 "reason": r[12],
                 "recommended_action": r[13],
-                "evidence": json.loads(r[14] or "[]"),
+                "evidence": json.loads(r[14]) if r[14] else {},
                 "detected_at": r[15],
                 "updated_at": r[16],
             }
             for r in rows
         ]
+
+    def get_loop_event(self, event_id: str) -> Optional[Dict[str, Any]]:
+        r = self._run_query(
+            """
+            SELECT event_id, signature_hash, action_id, outcome, model, provider,
+                   agent_id, task_id, repetition_count, confidence, severity,
+                   status, reason, recommended_action, evidence_json, detected_at, updated_at
+            FROM loop_events WHERE event_id = %s
+            """,
+            (event_id,),
+            fetchone=True,
+        )
+        if not r:
+            return None
+        return {
+            "event_id": r[0],
+            "signature_hash": r[1],
+            "action_id": r[2],
+            "outcome": r[3],
+            "model": r[4],
+            "provider": r[5],
+            "agent_id": r[6],
+            "task_id": r[7],
+            "repetition_count": r[8],
+            "confidence": r[9],
+            "severity": r[10],
+            "status": r[11],
+            "reason": r[12],
+            "recommended_action": r[13],
+            "evidence": json.loads(r[14]) if r[14] else {},
+            "detected_at": r[15],
+            "updated_at": r[16],
+        }
 
     def update_loop_status(self, event_id: str, status: str, updated_at: str) -> bool:
         return self._run_write(
@@ -953,16 +1002,14 @@ class PostgresLedgerDB:
     ) -> Dict[str, Any]:
         norm_username = username.strip().lower()
         created_at = datetime.now(timezone.utc).isoformat()
-        try:
-            self._run_write(
-                """
-                INSERT INTO users (user_id, username, email, password_hash, role, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                """,
-                (user_id, norm_username, email, password_hash, role, created_at),
-            )
-        except LedgerError as exc:
-            raise LedgerError("Failed to create user or username already exists.") from exc
+        self._run_write(
+            """
+            INSERT INTO users (user_id, username, email, password_hash, role, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (user_id, norm_username, email, password_hash, role, created_at),
+            duplicate_exc=True,
+        )
         return {
             "user_id": user_id,
             "username": norm_username,

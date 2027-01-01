@@ -18,7 +18,7 @@ This document consolidates deployment, authentication, database, AI provider, se
   - **Fail-closed in production**: `ENVIRONMENT=production` requires non-empty `DATABASE_URL` and aborts startup if PostgreSQL initialization fails.
 - **AI Gateway**:
   - `mock-v1` (default when provider keys are unset; clearly labeled `is_mock: true`, `is_simulated: true`).
-  - `openai` (Responses API) and `anthropic` (Messages API) activate only when `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` are set on the backend.
+  - `openai` (Responses API), `anthropic` (Messages API), and `gemini` (Gemini Developer API `generateContent`) activate only when `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` are set on the backend.
 
 ---
 
@@ -34,6 +34,9 @@ This document consolidates deployment, authentication, database, AI provider, se
 | `CORS_ORIGINS` | Yes | Comma-separated exact origins (wildcards `*` are dropped). |
 | `OPENAI_API_KEY` | Optional | Server-side OpenAI API key. |
 | `ANTHROPIC_API_KEY` | Optional | Server-side Anthropic API key. |
+| `GEMINI_API_KEY` | Optional | Server-side Google Gemini API key (sent via `x-goog-api-key` header only). |
+| `GEMINI_MODEL` | Optional | Default Gemini model ID for `gemini-default` (defaults to `gemini-3.5-flash-lite`). |
+| `GEMINI_BASE_URL` | Optional | Gemini REST base URL (defaults to `https://generativelanguage.googleapis.com/v1beta`). |
 
 ---
 

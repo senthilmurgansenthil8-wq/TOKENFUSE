@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/cards/Badge';
 
 export function AuthPage() {
-  const { config, error, isLoading, loginDev, loginLocal, registerLocal, loginCognito, signupCognito, clearError } = useAuth();
+  const { config, error, isLoading, loginDev, loginLocal, registerLocal, loginCognito, signupCognito, retryInit, clearError } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -52,20 +52,24 @@ export function AuthPage() {
             <div>
               <h1 className="text-base font-semibold">TOKENFUSE Access</h1>
               <p className="text-xs text-[#A1A1AA]">
-                {config?.auth_mode === 'cognito'
-                  ? 'Amazon Cognito OAuth 2.0 / OIDC (PKCE)'
-                  : config?.auth_mode === 'local'
-                    ? 'Application-Managed Authentication'
-                    : 'Development-Only Authentication'}
+                {!config
+                  ? 'Authentication Service Unavailable'
+                  : config.auth_mode === 'cognito'
+                    ? 'Amazon Cognito OAuth 2.0 / OIDC (PKCE)'
+                    : config.auth_mode === 'local'
+                      ? 'Application-Managed Authentication'
+                      : 'Development-Only Authentication'}
               </p>
             </div>
           </div>
           <Badge tone={config?.auth_mode === 'cognito' || config?.auth_mode === 'local' ? 'cyan' : 'orange'}>
-            {config?.auth_mode === 'cognito'
-              ? 'Cognito PKCE'
-              : config?.auth_mode === 'local'
-                ? 'Local Auth'
-                : 'DEV AUTH'}
+            {!config
+              ? 'Offline'
+              : config.auth_mode === 'cognito'
+                ? 'Cognito PKCE'
+                : config.auth_mode === 'local'
+                  ? 'Local Auth'
+                  : 'DEV AUTH'}
           </Badge>
         </div>
 
@@ -75,7 +79,23 @@ export function AuthPage() {
           </div>
         )}
 
-        {config?.auth_mode === 'cognito' ? (
+        {!config ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-[#A1A1AA]">
+              Unable to reach the backend authentication configuration. Sign-in is blocked until a
+              secure connection to the API is restored.
+            </p>
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={retryInit}
+              className="tf-btn-gradient inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-50"
+            >
+              {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              Retry Connection
+            </button>
+          </div>
+        ) : config.auth_mode === 'cognito' ? (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-[#A1A1AA]">
               Sign in or register using Amazon Cognito User Pools. Email verification is enforced

@@ -18,6 +18,11 @@ from typing import Any, Dict, FrozenSet
 
 from app.providers import mock as _mock
 from app.providers.anthropic_provider import ANTHROPIC_MODELS, AnthropicProviderAdapter
+from app.providers.gemini_provider import (
+    GEMINI_LOGICAL_DEFAULT,
+    GEMINI_MODELS,
+    GeminiProviderAdapter,
+)
 from app.providers.ollama_provider import OLLAMA_LOGICAL_MODEL, OllamaProviderAdapter
 from app.providers.openai_provider import OPENAI_MODELS, OpenAIProviderAdapter
 from app.logging_config import get_logger
@@ -36,8 +41,10 @@ logger = get_logger(__name__)
 _PROVIDER_MAP: Dict[str, Any] = {
     "mock-v1": _mock,
     OLLAMA_LOGICAL_MODEL: OllamaProviderAdapter(),
+    GEMINI_LOGICAL_DEFAULT: GeminiProviderAdapter(),
     **{m: OpenAIProviderAdapter(model=m) for m in OPENAI_MODELS},
     **{m: AnthropicProviderAdapter(model=m) for m in ANTHROPIC_MODELS},
+    **{m: GeminiProviderAdapter(model=m) for m in GEMINI_MODELS},
 }
 
 # Derived automatically — single source of truth.

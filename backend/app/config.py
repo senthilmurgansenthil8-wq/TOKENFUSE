@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     openai_base_url: str = "https://api.openai.com/v1"
     anthropic_api_key: SecretStr = SecretStr("")
     anthropic_base_url: str = "https://api.anthropic.com/v1"
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_model: str = "gemini-3.5-flash-lite"
     # Local Ollama zero-API-cost provider (leave OLLAMA_BASE_URL empty on public Render)
     ollama_base_url: str = ""
     ollama_model: str = "llama3.2"
