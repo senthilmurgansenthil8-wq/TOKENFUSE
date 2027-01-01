@@ -16,6 +16,14 @@ export const ENV_CONFIG = {
       : isProdBuild && !hasExplicitBackend,
 } as const;
 
+export function resolveMockDataMode(
+  isProduction: boolean,
+  preferenceOverride: boolean | null,
+  configuredDefault: boolean,
+): boolean {
+  return isProduction ? false : preferenceOverride ?? configuredDefault;
+}
+
 /**
  * Verified FastAPI routes from backend/app/main.py in the shared TOKENFUSE repository.
  */

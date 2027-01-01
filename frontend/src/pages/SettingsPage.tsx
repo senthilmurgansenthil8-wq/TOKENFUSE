@@ -367,7 +367,12 @@ export function SettingsPage() {
               </div>
               <div className="rounded-xl border border-slate-700/40 bg-[#0A0A0A] p-3">
                 <p className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">Data Mode</p>
-                <div className="mt-1.5 inline-flex rounded-lg border border-slate-700/60 bg-[#000000] p-0.5">
+                {import.meta.env.PROD ? (
+                  <p className="mt-2 text-[11px] font-medium text-[#4ADE80]">
+                    Live API enforced in production
+                  </p>
+                ) : (
+                  <div className="mt-1.5 inline-flex rounded-lg border border-slate-700/60 bg-[#000000] p-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -396,7 +401,8 @@ export function SettingsPage() {
                     <Radio className="h-3 w-3" />
                     Live
                   </button>
-                </div>
+                  </div>
+                )}
               </div>
             </div>
 

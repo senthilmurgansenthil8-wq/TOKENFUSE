@@ -25,10 +25,13 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
@@ -37,13 +40,13 @@ jobs:
         run: npm run typecheck
       - name: Build static site for GitHub Pages
         env:
-          VITE_BASE_PATH: /TOKENFUSE/
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://tokenfuse-zign.onrender.com' }}
-          VITE_USE_MOCK_DATA: ${{ vars.VITE_USE_MOCK_DATA || 'false' }}
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_API_BASE_URL: https://tokenfuse-zign.onrender.com
+          VITE_USE_MOCK_DATA: 'false'
           VITE_ENABLE_SOCKET: 'false'
         run: npm run build
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: frontend/dist
 
@@ -57,4 +60,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
