@@ -53,14 +53,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     # so usage, configs, loops, protection events, alerts, and optimization
     # runs persist across restarts.
     from app.engines.runtime_monitor import runtime_monitor
-    from app.gateway.persistence import LedgerDB, LedgerError
+    from app.gateway.persistence import LedgerError, create_ledger
     from app.gateway import _default_budget_guardian, tracker as _tracker
-    ledger: LedgerDB | None = None
+    ledger = None
     try:
-        ledger = LedgerDB(settings.db_path)
+        pg_url = settings.database_url.get_secret_value()
+        ledger = create_ledger(settings.db_path, pg_url)
         _tracker.store._ledger = ledger
         runtime_monitor.attach_ledger(ledger, budget_guardian=_default_budget_guardian)
-        logger.info("ledger attached db_path=%s", settings.db_path)
+        logger.info("ledger attached backend=%s", "postgresql" if pg_url.strip() else "sqlite")
     except LedgerError:
         logger.error(
             "ledger_init_failed: gateway will run without persistence"

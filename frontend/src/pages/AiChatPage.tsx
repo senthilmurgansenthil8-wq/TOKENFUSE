@@ -371,7 +371,11 @@ export function AiChatPage() {
               <div className="tf-brand-mark mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white">
                 <Bot className="h-7 w-7" />
               </div>
-              <h2 className="text-sm font-semibold text-white">Start a real AI Gateway session</h2>
+              <h2 className="text-sm font-semibold text-white">
+                {useMockData || !ENV_CONFIG.hasConfiguredBackend
+                  ? 'Start a Static Demo Chat preview'
+                  : 'Start a real AI Gateway session'}
+              </h2>
               <p className="mt-1 max-w-md text-xs text-[#A1A1AA]">
                 Messages are sent directly to your FastAPI backend. Each reply displays the real
                 Request ID, token consumption, cost, provider, model, and loop status returned by
