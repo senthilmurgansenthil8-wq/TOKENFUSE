@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AgentResult } from "@/components/AgentResult";
 import { AgentTaskForm } from "@/components/AgentTaskForm";
 import { SurfaceCard } from "@/components/cards/SurfaceCard";
@@ -12,6 +13,7 @@ import type { AgentRunRequest, AgentRunResponse } from "@/types/agent";
  * and deterministic mock tools until real providers are integrated).
  */
 export function AgentPage() {
+  const queryClient = useQueryClient();
   const { state, run } = useAgentRun();
   const [demoResult, setDemoResult] = useState<AgentRunResponse | null>(null);
   const submitting = state.kind === "loading";
@@ -66,6 +68,7 @@ export function AgentPage() {
     }
     setDemoResult(null);
     await run(req);
+    void queryClient.invalidateQueries({ queryKey: ["telemetry"], refetchType: "all" });
   };
 
   return (

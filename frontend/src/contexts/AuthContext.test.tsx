@@ -5,10 +5,15 @@ import * as authService from '@/services/authService';
 import { ENV_CONFIG } from '@/services/config';
 
 function AuthConsumer() {
-  const { isLoading, isAuthenticated, user } = useAuth();
+  const { isLoading, isAuthenticated, user, logout } = useAuth();
   return (
-    <div data-testid="auth-state">
-      {isLoading ? 'loading' : `${isAuthenticated}:${user?.username ?? 'none'}`}
+    <div>
+      <div data-testid="auth-state">
+        {isLoading ? 'loading' : `${isAuthenticated}:${user?.username ?? 'none'}`}
+      </div>
+      <button type="button" onClick={logout}>
+        Logout
+      </button>
     </div>
   );
 }
@@ -110,5 +115,53 @@ describe('AuthProvider Cognito PKCE callback base-path handling', () => {
 
     expect(replaceSpy).toHaveBeenCalledWith({}, document.title, '/');
     expect(window.location.search).toBe('');
+  });
+
+  it('redirects URL to application base path (/TOKENFUSE/) on logout', async () => {
+    vi.stubEnv('BASE_URL', '/TOKENFUSE/');
+    Object.defineProperty(ENV_CONFIG, 'hasConfiguredBackend', {
+      value: true,
+      configurable: true,
+    });
+
+    window.history.replaceState({}, '', '/TOKENFUSE/settings');
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+    vi.spyOn(authService, 'fetchAuthConfig').mockResolvedValue({
+      auth_mode: 'local',
+      auth_required: true,
+      cognito_region: '',
+      cognito_user_pool_id: '',
+      cognito_app_client_id: '',
+      cognito_domain: '',
+      dev_login_enabled: false,
+      local_login_enabled: true,
+    });
+    vi.spyOn(authService, 'fetchAuthMe').mockResolvedValue({
+      authenticated: true,
+      user_id: 'usr-1',
+      username: 'alice',
+      email: 'alice@example.com',
+      groups: [],
+      is_admin: false,
+      auth_mode: 'local',
+    });
+
+    const { getByTestId, getByRole } = render(
+      <AuthProvider>
+        <AuthConsumer />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('auth-state').textContent).toBe('true:alice');
+    });
+
+    getByRole('button', { name: 'Logout' }).click();
+
+    await waitFor(() => {
+      expect(getByTestId('auth-state').textContent).toBe('false:none');
+    });
+    expect(replaceSpy).toHaveBeenCalledWith({}, document.title, '/TOKENFUSE/');
   });
 });

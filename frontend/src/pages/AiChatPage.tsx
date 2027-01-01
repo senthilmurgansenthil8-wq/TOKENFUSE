@@ -62,6 +62,7 @@ export function AiChatPage() {
   const endRef = useRef<HTMLDivElement>(null);
   const hasInitializedRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const conversationEpochRef = useRef(0);
 
   const modelsQuery = useQuery({
     queryKey: ['models', 'catalog', useMockData],
@@ -139,6 +140,7 @@ export function AiChatPage() {
         content: m.content,
       }));
 
+    const sendEpoch = conversationEpochRef.current;
     try {
       if (useMockData || !ENV_CONFIG.hasConfiguredBackend) {
         const words = Math.max(1, text.split(/\s+/).length);
@@ -188,6 +190,9 @@ export function AiChatPage() {
         },
         { apiKey: apiKeyDraft || undefined, signal: controller.signal },
       );
+      if (sendEpoch !== conversationEpochRef.current) {
+        return;
+      }
 
       setMessages((prev) => [
         ...prev,
@@ -201,11 +206,14 @@ export function AiChatPage() {
           roundTripMs: response.clientLatencyMs,
         },
       ]);
-      // Refresh dashboard, monitoring, budget & global search caches immediately
-      void queryClient.invalidateQueries({ queryKey: ['telemetry'] });
+      // Refresh dashboard, monitoring, token analytics, budget & global search caches immediately
+      void queryClient.invalidateQueries({ queryKey: ['telemetry'], refetchType: 'all' });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
       scrollToEnd();
     } catch (err) {
+      if (sendEpoch !== conversationEpochRef.current) {
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : `Unable to reach POST ${API_ENDPOINTS.chat}.`;
       setErrorBanner(msg);
@@ -346,10 +354,12 @@ export function AiChatPage() {
           <button
             type="button"
             onClick={() => {
+              conversationEpochRef.current += 1;
+              abortControllerRef.current?.abort();
               setMessages([]);
               setErrorBanner(null);
             }}
-            disabled={messages.length === 0 && !errorBanner}
+            disabled={isSending || (messages.length === 0 && !errorBanner)}
             className="inline-flex h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-tf-secondary/35 bg-tf-secondary/10 px-3 text-xs font-medium text-tf-secondary-text transition hover:bg-tf-secondary/20 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
