@@ -72,6 +72,7 @@ def cognito_env(monkeypatch, rsa_jwks):
     monkeypatch.setattr(settings, "cognito_region", "us-east-1")
     monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_TestPool")
     monkeypatch.setattr(settings, "cognito_app_client_id", "test-app-client-123")
+    monkeypatch.setattr(settings, "cognito_domain", "tokenfuse.auth.us-east-1.amazoncognito.com")
     monkeypatch.setattr(settings, "cognito_admin_group", "admin")
     rate_limiter.clear()
     tracker.store.clear()
@@ -155,8 +156,16 @@ class TestProductionFailClosedAndDevAuth:
             resolve_auth_mode()
 
         monkeypatch.setattr(settings, "auth_mode", "cognito")
+        monkeypatch.setattr(settings, "cognito_region", "us-east-1")
         monkeypatch.setattr(settings, "cognito_user_pool_id", "")
+        monkeypatch.setattr(settings, "cognito_app_client_id", "client-id")
+        monkeypatch.setattr(settings, "cognito_domain", "tokenfuse.auth.us-east-1.amazoncognito.com")
         with pytest.raises(RuntimeError):
+            resolve_auth_mode()
+
+        monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_pool")
+        monkeypatch.setattr(settings, "cognito_domain", "")
+        with pytest.raises(RuntimeError, match="COGNITO_DOMAIN"):
             resolve_auth_mode()
 
     def test_dev_login_issues_non_admin_token_and_works_on_me(self, monkeypatch):
@@ -306,6 +315,7 @@ class TestAuthorizationAndUserIsolation:
         monkeypatch.setattr(settings, "cognito_region", "us-east-1")
         monkeypatch.setattr(settings, "cognito_user_pool_id", "us-east-1_TestPool")
         monkeypatch.setattr(settings, "cognito_app_client_id", "test-app-client-123")
+        monkeypatch.setattr(settings, "cognito_domain", "tokenfuse.auth.us-east-1.amazoncognito.com")
         auth_mod.set_jwks_override(None)
         monkeypatch.setattr(auth_mod.httpx, "Client", _FakeClient)
 
