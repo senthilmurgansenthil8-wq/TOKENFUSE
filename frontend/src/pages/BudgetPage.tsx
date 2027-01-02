@@ -108,7 +108,7 @@ export function BudgetPage() {
         task_token_limit: t,
         request_token_limit: r,
       });
-      setSaveMsg('Budget limits saved & persisted to SQLite.');
+      setSaveMsg('Budget limits saved & persisted to backend database.');
       void queryClient.invalidateQueries({ queryKey: ['telemetry'] });
       void historyQuery.refetch();
     } catch (err) {
@@ -163,7 +163,7 @@ export function BudgetPage() {
             <strong>Persistent Token Budget Guardian:</strong> Live accounting data from{' '}
             <code>GET /api/v1/budget</code>. Per-request limit:{' '}
             <strong>{formatCompactNumber(request_token_limit)} tokens</strong>. Changes saved below
-            persist in SQLite across restarts without resetting consumption.
+            persist in the backend database across restarts without resetting consumption.
           </p>
         </div>
         <Badge tone={warningTone(g.warning_level)} dot>
